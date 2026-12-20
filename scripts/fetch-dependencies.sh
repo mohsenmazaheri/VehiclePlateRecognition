@@ -42,7 +42,18 @@ if [[ ! -f "$ort_dir/include/onnxruntime_c_api.h" ]]; then
     archive="$root/third_party/downloads/$ort_file"
     fetch "https://github.com/microsoft/onnxruntime/releases/download/v${ort_version}/${ort_file}" "$archive" "$ort_sha"
     case "$ort_file" in
-        *.zip) (cd "$root/third_party" && unzip -q -o "downloads/$ort_file") ;;
+        # Git Bash does not always ship unzip (the GitHub Windows image dropped it), while Windows has
+        # its own tar.exe that reads zip files, and PowerShell as a last resort.
+        *.zip)
+            win_tar="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32/tar.exe"
+            if command -v unzip > /dev/null; then
+                (cd "$root/third_party" && unzip -q -o "downloads/$ort_file")
+            elif [[ -x "$win_tar" ]]; then
+                (cd "$root/third_party" && "$win_tar" -xf "downloads/$ort_file")
+            else
+                powershell -NoProfile -Command "Expand-Archive -Force -LiteralPath '$(cygpath -w "$archive")' -DestinationPath '$(cygpath -w "$root/third_party")'"
+            fi
+            ;;
         *)     tar -xzf "$archive" -C "$root/third_party" ;;
     esac
 fi
