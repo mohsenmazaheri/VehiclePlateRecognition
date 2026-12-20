@@ -16,6 +16,18 @@
         <translation>پلاک خوانده نشد</translation>
     </message>
     <message>
+        <source>Partly read</source>
+        <translation>بخشی خوانده شد</translation>
+    </message>
+    <message>
+        <source>Reading threshold: </source>
+        <translation>آستانه خوانش: </translation>
+    </message>
+    <message>
+        <source>A plate is read in full only when every character is at least this sure. Characters below it are shown as ? in their places. Lower reads more of dirty plates but makes more mistakes. A change applies at once, also while a video runs.</source>
+        <translation>پلاک فقط وقتی کامل خوانده می‌شود که اطمینان هر نویسه دست‌کم همین اندازه باشد. نویسه‌های پایین‌تر از آن به شکل ? سر جای خودشان نشان داده می‌شوند. عدد کمتر، بیشتر پلاک‌های کثیف را می‌خواند ولی اشتباه بیشتری دارد. تغییر فورا اعمال می‌شود، حتی وقتی ویدئو در حال اجراست.</translation>
+    </message>
+    <message>
         <source>Ready. Drag either end of the yellow line to move it.</source>
         <translation>آماده. برای جابه‌جا کردن خط زرد، یکی از دو سر آن را بکشید.</translation>
     </message>
@@ -180,8 +192,8 @@
         <translation>بدون عکس پلاک</translation>
     </message>
     <message>
-        <source>Crossed %L1 | Read %L2 | Unknown %L3 | No plate %L4 | Dropped frames %L5</source>
-        <translation>عبور %L1 | خوانده %L2 | ناشناخته %L3 | بدون پلاک %L4 | فریم‌های ردشده %L5</translation>
+        <source>Crossed %L1 | Read %L2 | Partly read %L3 | Unknown %L4 | No plate %L5 | Dropped frames %L6</source>
+        <translation>عبور %L1 | خوانده %L2 | نیمه‌خوانده %L3 | ناشناخته %L4 | بدون پلاک %L5 | فریم‌های ردشده %L6</translation>
     </message>
 </context>
 </TS>

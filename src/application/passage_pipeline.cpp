@@ -77,7 +77,8 @@ TrackUpdate PassagePipeline::process(const Frame& frame)
         VehicleState& state = m_vehicles.at(track.id);
         if (!state.crossed || state.emitted)
             continue;
-        const bool readAlready = m_config.reportWhenRead && state.voter.hasReadings() && state.voter.result()->valid;
+        const auto vote = m_config.reportWhenRead && state.voter.hasReadings() ? state.voter.result() : std::nullopt;
+        const bool readAlready = vote && vote->valid;
         if (readAlready || state.framesSinceCrossing++ >= m_config.graceFrames)
             emitPassage(track.id, state);
     }
@@ -168,8 +169,13 @@ void PassagePipeline::readPlate(const Image& frameImage, const Track& track, con
         state.plateImage = plate;
         state.vehicleImage = vehicle;
     }
-    if (const auto reading = m_deps.plateReader->read(plate); reading && reading->confidence >= m_config.minReadingConfidence)
+    const auto reading = m_deps.plateReader->read(plate);
+    if (!reading)
+        return;
+    if (reading->confidence >= m_config.minReadingConfidence)
         state.voter.add(*reading);
+    else if (const auto sure = keepSureCharacters(*reading, m_config.minReadingConfidence, m_formats))
+        state.voter.add(*sure);
 }
 
 void PassagePipeline::emitPassage(int trackId, VehicleState& state)
@@ -190,6 +196,13 @@ void PassagePipeline::emitPassage(int trackId, VehicleState& state)
         event.countryCode = vote->countryCode;
         event.confidence = vote->confidence;
         ++m_counters.read;
+    } else if (vote && vote->partial) {
+        event.status = PassageStatus::PartlyRead;
+        event.plateText = vote->canonical;
+        event.displayText = vote->display;
+        event.countryCode = vote->countryCode;
+        event.confidence = vote->confidence;
+        ++m_counters.partlyRead;
     } else if (vote) {
         event.status = PassageStatus::UnknownFormat;
         event.plateText = vote->canonical;

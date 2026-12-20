@@ -16,12 +16,17 @@
 class ImageBox;
 class Language;
 class QComboBox;
+class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
 class QTableWidget;
 class QToolBar;
 class VideoView;
+
+namespace vpr {
+class PlateReaderSet;
+}
 
 namespace vpr::qt {
 class SqlitePassageRepository;
@@ -75,7 +80,8 @@ private:
     Text prepareDetectors();
     [[nodiscard]] bool demoSelected() const;
     [[nodiscard]] vpr::qt::SqlitePassageRepository& repository() const;
-    [[nodiscard]] std::shared_ptr<vpr::IPlateReader> chooseReader() const;
+    [[nodiscard]] std::shared_ptr<vpr::IPlateReader> chooseReader();
+    void applyReadingThreshold(double value);
     [[nodiscard]] vpr::PlateFormatRegistry selectedFormats() const;
 
     Language& m_language;
@@ -84,6 +90,7 @@ private:
     QComboBox* m_sourceBox = nullptr;
     QComboBox* m_countryBox = nullptr;
     QComboBox* m_languageBox = nullptr;
+    QDoubleSpinBox* m_thresholdBox = nullptr;
     QPushButton* m_startButton = nullptr;
     QPushButton* m_stopButton = nullptr;
     QLineEdit* m_search = nullptr;
@@ -102,6 +109,8 @@ private:
     std::shared_ptr<vpr::IPlateDetector> m_plateDetector;
     std::shared_ptr<vpr::IPlateReader> m_plateReader;    // Latin letters, Armenian plates
     std::shared_ptr<vpr::IPlateReader> m_persianReader;  // Persian letters, Iranian plates
+    std::shared_ptr<vpr::PlateReaderSet> m_readerSet;    // both readers, when both countries are chosen
+    bool m_demoRun = false;
     QString m_executionProvider;  // where the vehicle model runs, for example "CPU"
     Text m_status;
     Text m_detectorStatus;

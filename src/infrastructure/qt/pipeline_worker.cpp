@@ -88,6 +88,13 @@ void PipelineWorker::setLine(double ax, double ay, double bx, double by)
         m_pipeline->setLine(m_config.line);
 }
 
+void PipelineWorker::setMinReadingConfidence(double confidence)
+{
+    m_config.minReadingConfidence = static_cast<float>(confidence);
+    if (m_pipeline)
+        m_pipeline->setMinReadingConfidence(m_config.minReadingConfidence);
+}
+
 void PipelineWorker::finish()
 {
     processLatest();

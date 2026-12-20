@@ -31,6 +31,7 @@ public:
 public slots:
     void initialize();
     void setLine(double ax, double ay, double bx, double by);
+    void setMinReadingConfidence(double confidence);
     void finish();
     void shutdown();  // releases sessions and connections on the thread that created them
 

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace vpr {
@@ -30,14 +31,22 @@ struct TrackUpdate {
 };
 
 struct PlateReading {
+    PlateReading() = default;
+    PlateReading(std::string readText, float readConfidence, std::vector<float> perCharacter = {})
+        : text(std::move(readText)), confidence(readConfidence), characterConfidences(std::move(perCharacter)) {}
+
     std::string text;           // UTF-8, as produced by the reader
-    float confidence = 0.0F;
+    float confidence = 0.0F;    // of the whole plate: the lowest character confidence
+    // One per character of text, so unsure characters can be set aside while the sure ones are kept.
+    // Empty when the reader gives no per character scores.
+    std::vector<float> characterConfidences;
 };
 
 enum class PassageStatus {
     Read,           // plate read and valid for a configured country format
     UnknownFormat,  // something was read, but it fits no configured format
-    NotVisible      // the vehicle crossed the line and no plate text was obtained
+    NotVisible,     // the vehicle crossed the line and no plate text was obtained
+    PartlyRead      // some characters read, each in its place of a country format, the rest shown as '?'
 };
 
 enum class CrossingDirection { Forward, Backward };

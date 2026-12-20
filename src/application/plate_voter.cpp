@@ -26,7 +26,43 @@ std::size_t editDistance(const std::u32string& a, const std::u32string& b)
     return row[b.size()];
 }
 
+bool hasUnknown(const std::u32string& text)
+{
+    return text.find(kUnknownCharacter) != std::u32string::npos;
+}
+
 } // namespace
+
+std::optional<PlateReading> keepSureCharacters(const PlateReading& reading, float minConfidence,
+                                               const PlateFormatRegistry& formats)
+{
+    std::u32string text = decodeUtf8(reading.text);
+    if (text.empty() || reading.characterConfidences.size() != text.size())
+        return std::nullopt;
+
+    std::size_t sure = 0;
+    float lowest = 1.0F;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (reading.characterConfidences[i] >= minConfidence) {
+            ++sure;
+            lowest = std::min(lowest, reading.characterConfidences[i]);
+        } else {
+            text[i] = kUnknownCharacter;
+        }
+    }
+    if (sure * 2 < text.size())
+        return std::nullopt;
+
+    const std::string kept = encodeUtf8(text);
+    if (sure == text.size() ? !formats.classify(kept) : !formats.classifyPartly(kept))
+        return std::nullopt;
+    std::vector<float> confidences = reading.characterConfidences;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == kUnknownCharacter)
+            confidences[i] = 0.0F;
+    }
+    return PlateReading{kept, lowest, std::move(confidences)};
+}
 
 PlateVoter::PlateVoter(const PlateFormatRegistry* formats) : m_formats(formats) {}
 
@@ -39,14 +75,99 @@ void PlateVoter::add(const PlateReading& reading)
 
 std::optional<VoteResult> PlateVoter::result() const
 {
-    if (m_readings.empty())
+    // Whole readings decide when they give a plate in a format. Otherwise the sure characters of all
+    // readings, partial ones included, vote position by position. Otherwise the text of the whole
+    // readings is returned as an unknown format.
+    const auto whole = wholeReadingsResult();
+    if (whole && whole->valid)
+        return whole;
+    // Like the whole readings, the character vote only counts when most of the weight is behind
+    // readings that fit a format, or a neighbouring vehicle's plate could win over a bus plate.
+    float fitting = 0.0F;
+    float total = 0.0F;
+    for (const Entry& e : m_readings) {
+        total += e.weight;
+        const std::string text = encodeUtf8(e.text);
+        if (m_formats->classify(text) || m_formats->classifyPartly(text))
+            fitting += e.weight;
+    }
+    if (fitting >= total / 2.0F) {
+        if (auto characters = characterResult())
+            return characters;
+    }
+    return whole;
+}
+
+// Character voting over the readings that fit a format fully or partly: each position takes the most
+// weighted sure character, or stays unknown when no reading was sure of it.
+std::optional<VoteResult> PlateVoter::characterResult() const
+{
+    std::vector<const Entry*> pool;
+    std::map<std::size_t, float> lengthWeight;
+    for (const Entry& e : m_readings) {
+        const std::string text = encodeUtf8(e.text);
+        if (m_formats->classify(text) || m_formats->classifyPartly(text)) {
+            pool.push_back(&e);
+            lengthWeight[e.text.size()] += e.weight;
+        }
+    }
+    if (pool.empty())
+        return std::nullopt;
+    const auto length = std::max_element(lengthWeight.begin(), lengthWeight.end(), [](const auto& a, const auto& b) {
+                            return a.second < b.second;
+                        })->first;
+
+    std::u32string voted(length, kUnknownCharacter);
+    float supported = 0.0F;
+    float total = 0.0F;
+    for (std::size_t i = 0; i < length; ++i) {
+        std::map<char32_t, float> votes;
+        for (const Entry* e : pool) {
+            if (e->text.size() == length && e->text[i] != kUnknownCharacter) {
+                votes[e->text[i]] += e->weight;
+                total += e->weight;
+            }
+        }
+        float bestVote = 0.0F;
+        for (const auto& [c, weight] : votes) {
+            if (weight > bestVote) {
+                bestVote = weight;
+                voted[i] = c;
+            }
+        }
+        supported += bestVote;
+    }
+
+    const std::string text = encodeUtf8(voted);
+    const bool complete = !hasUnknown(voted);
+    const auto match = complete ? m_formats->classify(text) : m_formats->classifyPartly(text);
+    if (!match)
+        return std::nullopt;
+    VoteResult out;
+    out.valid = complete;
+    out.partial = !complete;
+    out.canonical = match->canonical;
+    out.display = match->display;
+    out.countryCode = match->countryCode;
+    out.confidence = total > 0.0F ? supported / total : 0.0F;
+    return out;
+}
+
+std::optional<VoteResult> PlateVoter::wholeReadingsResult() const
+{
+    std::vector<Entry> readings;
+    for (const Entry& e : m_readings) {
+        if (!hasUnknown(e.text))
+            readings.push_back(e);
+    }
+    if (readings.empty())
         return std::nullopt;
 
     // Readings that fit a format are trusted first. Others only count when nothing fits.
     std::vector<Entry> pool;
     float validWeight = 0.0F;
     float totalWeight = 0.0F;
-    for (const Entry& e : m_readings) {
+    for (const Entry& e : readings) {
         totalWeight += e.weight;
         if (m_formats->classify(encodeUtf8(e.text))) {
             pool.push_back(e);
@@ -62,7 +183,7 @@ std::optional<VoteResult> PlateVoter::result() const
             return a.weight < b.weight;
         });
         float related = validWeight;
-        for (const Entry& e : m_readings) {
+        for (const Entry& e : readings) {
             if (!m_formats->classify(encodeUtf8(e.text)) && editDistance(e.text, strongest.text) <= kMisreadDistance)
                 related += e.weight;
         }
@@ -72,7 +193,7 @@ std::optional<VoteResult> PlateVoter::result() const
 
     const bool anyValid = !pool.empty();
     if (!anyValid)
-        pool = m_readings;
+        pool = readings;
 
     std::map<std::size_t, float> lengthWeight;
     for (const Entry& e : pool)

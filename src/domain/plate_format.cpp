@@ -59,10 +59,22 @@ PatternPlateFormat::PatternPlateFormat(std::string countryCode, std::string patt
 
 bool PatternPlateFormat::matches(std::u32string_view canonical) const
 {
+    return fits(canonical, false);
+}
+
+bool PatternPlateFormat::matchesPartly(std::u32string_view canonical) const
+{
+    return canonical.find(kUnknownCharacter) != std::u32string_view::npos && fits(canonical, true);
+}
+
+bool PatternPlateFormat::fits(std::u32string_view canonical, bool allowUnknown) const
+{
     if (canonical.size() != m_pattern.size())
         return false;
     for (std::size_t i = 0; i < canonical.size(); ++i) {
         const char32_t c = canonical[i];
+        if (allowUnknown && c == kUnknownCharacter)
+            continue;
         if (m_pattern[i] == 'D') {
             if (c < U'0' || c > U'9')
                 return false;
@@ -125,6 +137,16 @@ std::optional<PlateMatch> PlateFormatRegistry::classify(std::string_view rawText
     const std::u32string canonical = normalize(rawText);
     for (const auto& format : m_formats) {
         if (format->matches(canonical))
+            return PlateMatch{format->countryCode(), encodeUtf8(canonical), format->display(canonical)};
+    }
+    return std::nullopt;
+}
+
+std::optional<PlateMatch> PlateFormatRegistry::classifyPartly(std::string_view rawText) const
+{
+    const std::u32string canonical = normalize(rawText);
+    for (const auto& format : m_formats) {
+        if (format->matchesPartly(canonical))
             return PlateMatch{format->countryCode(), encodeUtf8(canonical), format->display(canonical)};
     }
     return std::nullopt;

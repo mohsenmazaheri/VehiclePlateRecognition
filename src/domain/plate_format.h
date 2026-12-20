@@ -7,6 +7,9 @@
 
 namespace vpr {
 
+// Stands for a character that could not be read surely. It keeps its position in the plate.
+inline constexpr char32_t kUnknownCharacter = U'?';
+
 // UTF-8 helpers. Plates mix ASCII digits and Persian letters, so voting works on code points.
 [[nodiscard]] std::u32string decodeUtf8(std::string_view text);
 [[nodiscard]] std::string encodeUtf8(std::u32string_view text);
@@ -16,6 +19,9 @@ public:
     virtual ~IPlateFormat() = default;
     [[nodiscard]] virtual std::string countryCode() const = 0;
     [[nodiscard]] virtual bool matches(std::u32string_view canonical) const = 0;
+    // True when the text has the length of the format, every known character fits its position, and
+    // at least one character is kUnknownCharacter.
+    [[nodiscard]] virtual bool matchesPartly(std::u32string_view canonical) const = 0;
     [[nodiscard]] virtual std::string display(std::u32string_view canonical) const = 0;
 };
 
@@ -28,9 +34,12 @@ public:
 
     [[nodiscard]] std::string countryCode() const override { return m_country; }
     [[nodiscard]] bool matches(std::u32string_view canonical) const override;
+    [[nodiscard]] bool matchesPartly(std::u32string_view canonical) const override;
     [[nodiscard]] std::string display(std::u32string_view canonical) const override;
 
 private:
+    [[nodiscard]] bool fits(std::u32string_view canonical, bool allowUnknown) const;
+
     std::string m_country;
     std::string m_pattern;
     std::u32string m_letters;
@@ -47,6 +56,8 @@ class PlateFormatRegistry {
 public:
     void add(std::shared_ptr<const IPlateFormat> format);
     [[nodiscard]] std::optional<PlateMatch> classify(std::string_view rawText) const;
+    // For a text with unknown characters: the first format it fits partly.
+    [[nodiscard]] std::optional<PlateMatch> classifyPartly(std::string_view rawText) const;
     [[nodiscard]] static std::u32string normalize(std::string_view rawText);
 
 private:

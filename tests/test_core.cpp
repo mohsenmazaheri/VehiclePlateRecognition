@@ -106,10 +106,19 @@ std::shared_ptr<IPlateReader> answers(const char* text, float confidence)
     return std::make_shared<AnswerReader>(PlateReading{text, confidence});
 }
 
-std::optional<PlateReading> readWith(std::vector<std::shared_ptr<IPlateReader>> readers)
+std::optional<PlateReading> readWith(std::vector<std::shared_ptr<IPlateReader>> readers, float minCharacter = 0.0F)
 {
-    PlateReaderSet set(std::move(readers), defaultPlateFormats());
+    PlateReaderSet set(std::move(readers), defaultPlateFormats(), minCharacter);
     return set.read(blankImage(100, 30));
+}
+
+// A reading whose characters all score `sure`, except the positions in `unsure`, which score 0.4.
+PlateReading scored(const std::u32string& text, std::vector<std::size_t> unsure, float sure = 0.95F)
+{
+    std::vector<float> scores(text.size(), sure);
+    for (std::size_t i : unsure)
+        scores[i] = 0.4F;
+    return PlateReading{encodeUtf8(text), *std::min_element(scores.begin(), scores.end()), scores};
 }
 
 } // namespace
@@ -584,6 +593,166 @@ private slots:
         const auto reading = readWith({nothing, answers("21QA308", 0.9F)});
         QVERIFY(reading);
         QCOMPARE(reading->text, std::string("21QA308"));
+    }
+
+    void sureCharactersStayInTheirPlaces()
+    {
+        const auto kept = keepSureCharacters(scored(U"34AB567", {2}), 0.75F, defaultPlateFormats());
+        QVERIFY(kept.has_value());
+        QCOMPARE(kept->text, std::string("34?B567"));
+        QCOMPARE(kept->confidence, 0.95F);
+        QCOMPARE(kept->characterConfidences[2], 0.0F);
+    }
+
+    void anIranianPlateKeepsItsDigitsWhenTheLetterIsUnsure()
+    {
+        const auto kept = keepSureCharacters(scored(U"12ب34567", {2}), 0.75F, defaultPlateFormats());
+        QVERIFY(kept.has_value());
+        QCOMPARE(kept->text, std::string("12?34567"));
+        const auto match = defaultPlateFormats().classifyPartly(kept->text);
+        QVERIFY(match.has_value());
+        QCOMPARE(match->countryCode, std::string("IR"));
+    }
+
+    void tooFewSureCharactersGiveNothing()
+    {
+        // 4 of 7 sure is enough, 3 of 7 is not.
+        QVERIFY(keepSureCharacters(scored(U"34AB567", {0, 2, 4}), 0.75F, defaultPlateFormats()).has_value());
+        QVERIFY(!keepSureCharacters(scored(U"34AB567", {0, 2, 4, 6}), 0.75F, defaultPlateFormats()).has_value());
+    }
+
+    void sureCharactersInTheWrongSlotGiveNothing()
+    {
+        // A sure letter where the formats want a digit: the reading is not a plate we know.
+        QVERIFY(!keepSureCharacters(scored(U"3XAB567", {2}), 0.75F, defaultPlateFormats()).has_value());
+        // Without per character scores nothing can be kept.
+        QVERIFY(!keepSureCharacters(PlateReading{"34AB567", 0.5F}, 0.75F, defaultPlateFormats()).has_value());
+    }
+
+    void aPartialTextOnlyFitsPartly()
+    {
+        const PlateFormatRegistry formats = defaultPlateFormats();
+        QVERIFY(!formats.classify("34?B567").has_value());
+        QVERIFY(!formats.classifyPartly("34AB567").has_value());  // nothing unknown: a whole plate
+        QVERIFY(!formats.classifyPartly("34?B56").has_value());   // wrong length
+        const auto match = formats.classifyPartly("34?B567");
+        QVERIFY(match.has_value());
+        QCOMPARE(match->display, std::string("34 ?B 567"));
+    }
+
+    void framesMissingDifferentCharactersGiveTheWholePlate()
+    {
+        const PlateFormatRegistry formats = defaultPlateFormats();
+        PlateVoter voter(&formats);
+        voter.add(*keepSureCharacters(scored(U"34AB567", {2}), 0.75F, formats));
+        voter.add(*keepSureCharacters(scored(U"34AB567", {5}), 0.75F, formats));
+        const auto result = voter.result();
+        QVERIFY(result.has_value());
+        QVERIFY(result->valid);
+        QVERIFY(!result->partial);
+        QCOMPARE(result->canonical, std::string("34AB567"));
+    }
+
+    void aCharacterNoFrameWasSureOfStaysUnknown()
+    {
+        const PlateFormatRegistry formats = defaultPlateFormats();
+        PlateVoter voter(&formats);
+        voter.add(*keepSureCharacters(scored(U"34AB567", {2}), 0.75F, formats));
+        voter.add(*keepSureCharacters(scored(U"34AB567", {2, 6}), 0.75F, formats));
+        const auto result = voter.result();
+        QVERIFY(result.has_value());
+        QVERIFY(!result->valid);
+        QVERIFY(result->partial);
+        QCOMPARE(result->canonical, std::string("34?B567"));
+        QCOMPARE(result->countryCode, std::string("AM"));
+    }
+
+    void aWholeReadingWinsOverPartialOnes()
+    {
+        const PlateFormatRegistry formats = defaultPlateFormats();
+        PlateVoter voter(&formats);
+        voter.add(*keepSureCharacters(scored(U"34AB567", {2}), 0.75F, formats));
+        voter.add({"34AB567", 0.9F});
+        const auto result = voter.result();
+        QVERIFY(result.has_value());
+        QVERIFY(result->valid);
+        QCOMPARE(result->canonical, std::string("34AB567"));
+    }
+
+    void aPipelineReportsAPartlyReadPlate()
+    {
+        auto plates = std::make_shared<ScriptedPlates>();
+        plates->boxes = {{RectF{10, 80, 40, 10}, 0.9F}};
+        auto reader = std::make_shared<AnswerReader>(scored(U"34AB567", {3}));
+        auto sink = std::make_shared<CollectingSink>();
+        PipelineConfig config;
+        config.readEveryNFrames = 1;
+        config.line = CountingLine{{0.0, 0.3}, {1.0, 0.3}};
+        config.minReadingConfidence = 0.75F;
+        auto vehicles = std::make_shared<FixedVehicles>(std::vector<Detection>{{RectF{100, 100, 100, 100}, 0.9F}});
+        PassagePipeline pipeline({vehicles, plates, reader, std::make_shared<PassThroughTracker>(), sink},
+                                 defaultPlateFormats(), config);
+        pipeline.process(Frame{blankImage(1000, 1000, 0), 0});
+        vehicles->detections = {{RectF{100, 250, 100, 100}, 0.9F}};
+        pipeline.process(Frame{blankImage(1000, 1000, 40), 1});
+        pipeline.flush();
+
+        QCOMPARE(sink->events.size(), std::size_t{1});
+        QCOMPARE(sink->events[0].status, PassageStatus::PartlyRead);
+        QCOMPARE(sink->events[0].plateText, std::string("34A?567"));
+        QCOMPARE(sink->events[0].countryCode, std::string("AM"));
+        QCOMPARE(pipeline.counters().partlyRead, 1L);
+    }
+
+    void theReaderWithFewerUnknownCharactersWins()
+    {
+        auto oneUnsure = std::make_shared<AnswerReader>(scored(U"34AB567", {2}, 0.8F));
+        auto twoUnsure = std::make_shared<AnswerReader>(scored(U"12ب34567", {2, 3}, 0.99F));
+        const auto reading = readWith({twoUnsure, oneUnsure}, 0.75F);
+        QVERIFY(reading.has_value());
+        QCOMPARE(reading->text, std::string("34AB567"));
+    }
+
+    void aSureFittingReadingWinsOverAPartialOne()
+    {
+        auto partial = std::make_shared<AnswerReader>(scored(U"34AB567", {2}, 0.99F));
+        const auto reading = readWith({partial, answers("56CD789", 0.8F)}, 0.75F);
+        QVERIFY(reading.has_value());
+        QCOMPARE(reading->text, std::string("56CD789"));
+    }
+
+    void theThresholdCanChangeWhileRunning()
+    {
+        auto plates = std::make_shared<ScriptedPlates>();
+        plates->boxes = {{RectF{10, 80, 40, 10}, 0.9F}};
+        auto reader = std::make_shared<AnswerReader>(scored(U"34AB567", {3}, 0.95F));  // one character at 0.4
+        auto sink = std::make_shared<CollectingSink>();
+        PipelineConfig config;
+        config.readEveryNFrames = 1;
+        config.line = CountingLine{{0.0, 0.3}, {1.0, 0.3}};
+        config.minReadingConfidence = 0.75F;
+        auto vehicles = std::make_shared<FixedVehicles>(std::vector<Detection>{{RectF{100, 100, 100, 100}, 0.9F}});
+        PassagePipeline pipeline({vehicles, plates, reader, std::make_shared<PassThroughTracker>(), sink},
+                                 defaultPlateFormats(), config);
+        pipeline.setMinReadingConfidence(0.3F);  // now even the unsure character counts
+        pipeline.process(Frame{blankImage(1000, 1000, 0), 0});
+        vehicles->detections = {{RectF{100, 250, 100, 100}, 0.9F}};
+        pipeline.process(Frame{blankImage(1000, 1000, 40), 1});
+        pipeline.flush();
+
+        QCOMPARE(sink->events.size(), std::size_t{1});
+        QCOMPARE(sink->events[0].status, PassageStatus::Read);
+        QCOMPARE(sink->events[0].plateText, std::string("34AB567"));
+    }
+
+    void theReaderSetThresholdCanChange()
+    {
+        auto partial = std::make_shared<AnswerReader>(scored(U"34AB567", {2}, 0.99F));
+        PlateReaderSet set({partial, answers("56CD789", 0.5F)}, defaultPlateFormats(), 0.75F);
+        QCOMPARE(set.read(blankImage(100, 30))->text, std::string("34AB567"));  // fewer unknown characters
+        set.setMinCharacterConfidence(0.3F);
+        // Both readings are now sure and fit, and the more confident one wins.
+        QCOMPARE(set.read(blankImage(100, 30))->text, std::string("56CD789"));
     }
 
     void aSetNeedsReaders()

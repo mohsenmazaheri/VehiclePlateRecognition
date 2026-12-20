@@ -11,7 +11,7 @@ Build a real product: a cross platform C++ and Qt library that tracks vehicles i
 The architecture, tracker, line crossing, plate voting, storage, camera sources and test application work and pass automated tests on Windows with a synthetic scene. The synthetic detectors return scripted truth.
 - Vehicle detection runs with a pretrained YOLOX-S model on the CPU. GPU use is not connected yet.
 - Plates are found and read with two published trial models. On seven Yerevan videos, 229 vehicles crossed the line and 191 plates were read in a private Armenian format. Accuracy has not been measured, because no labelled test set exists yet. See section 11 of the architecture document.
-- Since 20 December 2026 a second trial reader, from the Platrix project, reads Persian digits and letters. On three Iranian road camera videos, 608 vehicles crossed the line and 247 plates were read in the private Iranian format. With both countries chosen, the Yerevan results stay exactly the same. The licences of the trial models are not settled for commercial use.
+- Since 20 December 2026 a second trial reader, from the Platrix project, reads Persian digits and letters. Since the same day the reading threshold is 0.75 instead of 0.9, and characters read surely are kept in their places when others are unsure, so a passage can be partly read. On three Iranian road camera videos, 608 vehicles crossed the line, 309 plates were read in the private Iranian format and 68 partly. Every Yerevan plate read before is read the same way. The licences of the trial models are not settled for commercial use.
 - The code is public at github.com/mohsenmazaheri/VehiclePlateRecognition since 6 November 2026, without a licence for now.
 
 ## 3. Scope of version 1

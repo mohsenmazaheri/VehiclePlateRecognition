@@ -11,9 +11,10 @@ Target plates: standard private plates of Armenia and Iran.
 **Status: early development.** The architecture, tracking, line crossing, plate voting, storage and test UI work and are tested.
 Vehicles are detected with a pretrained YOLOX-S model, and plates are found and read with published **trial** models, all on the CPU:
 one reader for Latin letters (Armenia) and one for Persian digits and letters (Iran). With both countries chosen, the reading that
-fits a plate format is kept. On seven phone videos from Yerevan, 241 vehicles crossed the line and 196 plates were read in a private
-Armenian format, the same plates with or without the Persian reader. On three Iranian road camera videos, 608 vehicles crossed
-and 247 plates were read in the private Iranian format.
+fits a plate format is kept. Characters read surely stay in their places when others are unsure, and the passage is then shown
+as partly read, for example `34 ?B 567`. On seven phone videos from Yerevan, with Armenia chosen, 241 vehicles crossed the line,
+197 plates were read in a private Armenian format and 7 partly. On three Iranian road camera videos, 608 vehicles crossed, 309
+plates were read in the private Iranian format and 68 partly.
 **Accuracy has not been measured yet**, because no labelled test set exists, and the trial models are not cleared for commercial
 use (see Third party licences).
 
@@ -35,6 +36,9 @@ ctest --test-dir build --output-on-failure
 
 Run `build/apps/test-ui/vpr-test-ui`, choose **Synthetic demo** or **Video file...** and press Start. Drag either end of the yellow line to move it.
 The plate list in the toolbar sets which countries are accepted: Armenia, Iran, or both (the default).
+The reading threshold next to it (0.75 by default) sets how sure each character must be. Characters below it show as `?` in
+their places. A lower value reads more of dirty plates but makes more mistakes. A change applies at once, also while a video
+runs, and is kept for the next start.
 When a vehicle crosses the line, its plate text, plate photo and vehicle photo show at once and a row is added to the table.
 The table lists the passages of the current run; type in the search box to find stored passages of earlier runs.
 The window is in English, Persian and Armenian: choose the language at the right end of the toolbar, also while a video runs.

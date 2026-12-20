@@ -39,7 +39,7 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 - The vehicle detector returns boxes, and the tracker turns them into stable tracks.
 - Plates are searched in every second processed frame by default. A limit on reads per frame can be set: the test application allows one, because one plate costs about 45 ms on the CPU. The vehicles nearest the line take turns, three per allowed read.
 - A plate found in a vehicle crop is used only if it belongs to that vehicle: of all vehicle boxes that contain it, it must be relatively nearest to the bottom of this one. Vehicle boxes overlap in traffic, and without this check a vehicle took the plate of the one behind it.
-- A reading below the minimum reading confidence is dropped. The test application uses 0.9. The rest is added to the voter of that vehicle.
+- Each reader gives a confidence per character, and the confidence of a reading is that of its least sure character. A reading at or above the minimum reading confidence goes to the voter of that vehicle whole. The test application uses 0.75 by default since 20 December 2026 (0.9 before). The user can change it in the toolbar between 0.30 and 0.99, also while a source runs; the change reaches the pipeline and the reader set at once and is saved for the next start. In a reading below it, the characters that reach the minimum are kept in their places and the others become '?'. This partial reading is kept only when at least half of its characters are sure and they fit a configured format in their positions, so each kept character still has its country and slot.
 - The photo is the vehicle crop with the largest clear view of its plate. Until a plate is found, it is the largest view of the vehicle.
 - A vehicle crosses when the bottom centre of its box changes side of the line, within the ends of the line.
 - Reading continues for 5 more frames by default, then one event is produced. If the track ends sooner, the event is produced then. The test application turns on immediate reporting: when the plate is already read in a configured format at the crossing, the event is produced in the crossing frame, and only vehicles without a valid reading wait up to 5 frames. The plate, the plate photo and the vehicle photo show in the application at once, and the table lists the passages of this run only. Search finds earlier stored results.
@@ -52,10 +52,11 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 | One event per track, kept when the line moves | Moving the line can never count a vehicle twice |
 | Voting across frames | One blurred frame must not decide the plate |
 | Readings that fit a format are trusted first, as long as the other readings look like misreads of them | The plate format is strong knowledge that corrects many errors. On road video a bus whose plate fits no format once read the plate of the car beside it, and that single reading must not win |
-| Drop unsure readings | A blurred plate is often read as another plate that still fits the format. No plate read is better than a wrong number |
+| Drop unsure characters, keep sure ones | A blurred plate is often read as another plate that still fits the format, so an unsure character is never guessed. But one smudged character must not throw away the others: they are kept in place, and other frames can fill the gap |
+| Vote per character position | Frames that each miss a different character can give the whole plate together. A position no frame was sure of stays '?' and the passage is reported as partly read |
 | A budget for plate reading | Reading every vehicle in every frame dropped processing to about 2 frames per second, and the tracker then loses vehicles |
 | Model threads do not spin while idle | Several models run one after another. With spinning, one model's idle threads took the processor from the next, and processing fell from about 11 to about 3 frames per second |
-| Three separate results: read, unknown format, not visible | A system that only reports easy plates must not look accurate. This supports the coverage measure |
+| Four separate results: read, partly read, unknown format, not visible | A system that only reports easy plates must not look accurate. This supports the coverage measure. A partly read plate is not counted as read |
 | Tracker prediction based on time | Tracks survive dropped frames |
 | Formats defined as data | A new country needs a definition, not new core code |
 | Line in normalized coordinates | It survives a change of resolution |
@@ -111,7 +112,7 @@ The test application is in English, Persian and Armenian, and the language can b
 
 | Check | Covers | Status |
 | --- | --- | --- |
-| test_core, 35 tests | Formats, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, immediate reporting at the crossing, choice between several readers, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_core, 48 tests | Formats, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, partly read plates, immediate reporting at the crossing, choice between several readers, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_plate_core, 23 tests | Plate model input preparation, box decoding, reader config, text decoding, Persian alphabet, wrong shapes, label list and CTC decoding, the clean up steps of the Persian reader | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_real_plates, 5 tests | Real plate models, the Persian reader included, load and run. With hand checked photos in data/plate-samples, every plate must be read right | Passing on the same setup with 14 of 14 photos read right. The photo part skips on CI because the photos are private |
 | test_qt_adapters, 7 tests | Image conversion, output files, database, deletion, full chain on a thread | Passing on Windows, MinGW 13.1, Qt 6.12 |
@@ -156,3 +157,21 @@ Three videos from fixed road cameras in Iran, about 22 minutes in total, 1280 x 
 - Unknown format holds mostly yellow plates of taxis (letter ت) and public transport (letter ع). Their text was read, but they are not private plates. A few others missed a digit.
 - Most plates not read were found, but their reading stayed under the 0.9 threshold: blurred, dark or partly cut plates. A margin around the plate crop was tried and made reading worse, so the crop stays as the detector gives it.
 - The Yerevan counts differ from section 11 because this run takes every second frame, while the test application drops frames when it is busy.
+
+### 12.1 Lower threshold and partly read plates
+
+On 20 December 2026 the reading threshold went from 0.9 to 0.75, and the characters of an unsure reading that reach 0.75 are kept in their places (section 4). The same replay was run again, with the old and the new behaviour side by side on the same detections.
+
+| Videos | Set up | Crossed | Read | Partly read | Unknown format | No plate read |
+| --- | --- | --- | --- | --- | --- | --- |
+| Yerevan, 7 | Armenia, before | 241 | 196 | 0 | 4 | 41 |
+| Yerevan, 7 | Armenia, now | 241 | 197 | 7 | 4 | 33 |
+| Yerevan, 7 | Armenia and Iran, now | 241 | 198 | 10 | 2 | 31 |
+| Iran, 3 | Armenia and Iran, before | 608 | 247 | 0 | 28 | 333 |
+| Iran, 3 | Armenia and Iran, now | 608 | 309 | 68 | 40 | 191 |
+
+- No plate that was read before changed: all 196 Yerevan and all 247 Iranian readings stayed the same. Only passages without a valid reading changed.
+- An eye check of 12 newly read Iranian plates, picked at random, found 11 right and one too dark to tell.
+- An eye check of 12 partly read Iranian plates found 8 whose known characters match the photo. Of the other 4, one was not a plate (the side of a white truck), one was a public transport plate (ع) whose letter was unknown, and two had one wrong digit among the known characters on dark plates.
+- On the Yerevan videos with Armenia chosen, the 8 new results are Armenian and match the blurred photos as far as the eye can tell. With both countries chosen, 4 more plates that are not Iranian got an Iranian reading: a yellow bus plate read in full as a private Iranian plate, and a second yellow bus plate, a Russian plate and a 3 digit Armenian plate read partly. For footage from one country, choosing that country is safer.
+- So the lower threshold and partial plates give many more characters, at the cost of some wrong ones. A partly read plate is a lead for a person to check, not a plate number.

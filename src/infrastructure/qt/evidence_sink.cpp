@@ -15,6 +15,7 @@ const char* statusName(PassageStatus status)
     case PassageStatus::Read: return "read";
     case PassageStatus::UnknownFormat: return "unknown_format";
     case PassageStatus::NotVisible: return "not_visible";
+    case PassageStatus::PartlyRead: return "partly_read";
     }
     return "not_visible";
 }

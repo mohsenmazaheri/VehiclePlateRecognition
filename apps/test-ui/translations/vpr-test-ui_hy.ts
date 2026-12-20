@@ -16,6 +16,18 @@
         <translation>Համարանիշը չի կարդացվել</translation>
     </message>
     <message>
+        <source>Partly read</source>
+        <translation>Մասամբ կարդացվել է</translation>
+    </message>
+    <message>
+        <source>Reading threshold: </source>
+        <translation>Ընթերցման շեմ՝ </translation>
+    </message>
+    <message>
+        <source>A plate is read in full only when every character is at least this sure. Characters below it are shown as ? in their places. Lower reads more of dirty plates but makes more mistakes. A change applies at once, also while a video runs.</source>
+        <translation>Համարանիշը լրիվ կարդացված է համարվում միայն այն դեպքում, երբ յուրաքանչյուր նիշի վստահությունը առնվազն այսքան է։ Դրանից ցածր նիշերը ցուցադրվում են ? նշանով՝ իրենց տեղում։ Ավելի ցածր արժեքը կարդում է ավելի շատ կեղտոտ համարանիշներ, բայց ավելի շատ սխալներ է անում։ Փոփոխությունը կիրառվում է անմիջապես, նաև տեսանյութի ընթացքում։</translation>
+    </message>
+    <message>
         <source>Ready. Drag either end of the yellow line to move it.</source>
         <translation>Պատրաստ է։ Դեղին գիծը տեղափոխելու համար քաշեք նրա ծայրերից մեկը։</translation>
     </message>
@@ -180,8 +192,8 @@
         <translation>Համարանիշի լուսանկար չկա</translation>
     </message>
     <message>
-        <source>Crossed %L1 | Read %L2 | Unknown %L3 | No plate %L4 | Dropped frames %L5</source>
-        <translation>Անցել են %L1 | Կարդացվել են %L2 | Անհայտ %L3 | Առանց համարանիշի %L4 | Բաց թողնված կադրեր %L5</translation>
+        <source>Crossed %L1 | Read %L2 | Partly read %L3 | Unknown %L4 | No plate %L5 | Dropped frames %L6</source>
+        <translation>Անցել են %L1 | Կարդացվել են %L2 | Մասամբ կարդացված %L3 | Անհայտ %L4 | Առանց համարանիշի %L5 | Բաց թողնված կադրեր %L6</translation>
     </message>
 </context>
 </TS>

@@ -20,8 +20,10 @@ struct PipelineConfig {
     // up to graceFrames only for vehicles that have no valid reading yet. For live displays.
     bool reportWhenRead = false;
     float minPlateConfidence = 0.25F;
-    // Readings below this are dropped. A blurred plate is often read as a different plate that still
-    // fits the format, and "no plate read" is better than a wrong number. 0 keeps every reading.
+    // A reading below this is not trusted as a whole. A blurred plate is often read as a different plate
+    // that still fits the format, and "no plate read" is better than a wrong number. Its characters that
+    // reach this confidence are still kept in their places (see keepSureCharacters), so one smudged
+    // character does not throw away the rest. 0 keeps every reading.
     float minReadingConfidence = 0.0F;
 };
 
@@ -30,6 +32,7 @@ struct PassageCounters {
     long read = 0;
     long unknownFormat = 0;
     long notVisible = 0;
+    long partlyRead = 0;
 };
 
 // The use case: frame in, tracked vehicles, one passage event per vehicle at the line.
@@ -50,6 +53,8 @@ public:
     void flush();  // emits vehicles that crossed and are still waiting, call at end of stream
 
     void setLine(const CountingLine& line) { m_crossing.setLine(line); }
+    // Applies from the next plate read. Readings already voted on stay.
+    void setMinReadingConfidence(float confidence) { m_config.minReadingConfidence = confidence; }
     [[nodiscard]] const CountingLine& line() const { return m_crossing.line(); }
     [[nodiscard]] const PassageCounters& counters() const { return m_counters; }
 

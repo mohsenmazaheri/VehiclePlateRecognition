@@ -20,6 +20,7 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QDebug>
 #include <QDir>
 #include <QEvent>
@@ -35,6 +36,7 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTableWidget>
+#include <QSettings>
 #include <QToolBar>
 #include <QVBoxLayout>
 
@@ -97,12 +99,24 @@ QString leftToRight(const QString& text)
     return out + QChar(0x202C);
 }
 
+// A whole reading below the reading threshold is not trusted, but its characters that reach it are kept in
+// their places. 0.75 by default so dirty plates give more characters (user's choice, 20 Dec 2026, 0.9
+// before). The user can change it in the toolbar, also while a source runs, and it is saved.
+constexpr double kDefaultReadingThreshold = 0.75;
+const QString kThresholdKey = QStringLiteral("readingThreshold");
+
+QSettings settings()
+{
+    return QSettings(QStringLiteral("VehiclePlateRecognition"), QStringLiteral("test-ui"));
+}
+
 QString statusText(PassageStatus status)
 {
     switch (status) {
     case PassageStatus::Read: return MainWindow::tr("Read");
     case PassageStatus::UnknownFormat: return MainWindow::tr("Unknown format");
     case PassageStatus::NotVisible: return MainWindow::tr("No plate read");
+    case PassageStatus::PartlyRead: return MainWindow::tr("Partly read");
     }
     return {};
 }
@@ -165,6 +179,12 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
     // Armenia alone does, and Iranian plates are read too.
     m_countryBox->setCurrentIndex(2);
     m_toolbar->addWidget(m_countryBox);
+    m_thresholdBox = new QDoubleSpinBox(this);
+    m_thresholdBox->setRange(0.30, 0.99);
+    m_thresholdBox->setSingleStep(0.05);
+    m_thresholdBox->setDecimals(2);
+    m_thresholdBox->setValue(settings().value(kThresholdKey, kDefaultReadingThreshold).toDouble());
+    m_toolbar->addWidget(m_thresholdBox);
     m_startButton = new QPushButton(this);
     m_stopButton = new QPushButton(this);
     m_stopButton->setEnabled(false);
@@ -229,6 +249,7 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
             showRows();
     });
     connect(m_table, &QTableWidget::itemSelectionChanged, this, &MainWindow::showSelectedPassage);
+    connect(m_thresholdBox, &QDoubleSpinBox::valueChanged, this, &MainWindow::applyReadingThreshold);
     // The translators send QEvent::LanguageChange, which reaches changeEvent() below.
     connect(m_languageBox, &QComboBox::currentIndexChanged, this,
             [this](int index) { m_language.apply(m_languageBox->itemData(index).toString()); });
@@ -263,6 +284,10 @@ void MainWindow::retranslate()
     m_countryBox->setItemText(2, tr("Plates: Armenia and Iran"));
     m_countryBox->setToolTip(tr("Only plates of these countries are accepted as read. Others are listed as unknown format."));
     m_languageBox->setToolTip(tr("Language"));
+    m_thresholdBox->setPrefix(tr("Reading threshold: "));
+    m_thresholdBox->setToolTip(tr("A plate is read in full only when every character is at least this sure. Characters below it "
+                                  "are shown as ? in their places. Lower reads more of dirty plates but makes more mistakes. "
+                                  "A change applies at once, also while a video runs."));
     m_startButton->setText(tr("Start"));
     m_stopButton->setText(tr("Stop"));
     m_platePhoto->setPlaceholder(tr("Plate photo"));
@@ -290,6 +315,7 @@ void MainWindow::start()
     const int choice = m_sourceBox->currentIndex();
     const auto scene = sim::SyntheticScene::demo();
     const bool demo = demoSelected();
+    m_demoRun = demo;
     std::unique_ptr<IFrameSource> source;
 
     if (demo) {
@@ -341,7 +367,7 @@ void MainWindow::start()
     if (!demo) {
         config.readEveryNFrames = 2;
         config.maxPlateReadsPerFrame = 1;
-        config.minReadingConfidence = 0.9F;  // from a first look at clear and blurred Yerevan footage
+        config.minReadingConfidence = static_cast<float>(m_thresholdBox->value());
     }
     config.line = CountingLine{{m_view->lineA().x(), m_view->lineA().y()}, {m_view->lineB().x(), m_view->lineB().y()}};
     clearRun();
@@ -608,8 +634,19 @@ qt::SqlitePassageRepository& MainWindow::repository() const
     return demoSelected() ? *m_demoRepository : *m_repository;
 }
 
-std::shared_ptr<IPlateReader> MainWindow::chooseReader() const
+void MainWindow::applyReadingThreshold(double value)
 {
+    settings().setValue(kThresholdKey, value);
+    if (m_readerSet)
+        m_readerSet->setMinCharacterConfidence(static_cast<float>(value));
+    if (m_worker && !m_demoRun)  // the demo's scripted readings do not use the threshold
+        QMetaObject::invokeMethod(m_worker.get(), [worker = m_worker.get(), value]() { worker->setMinReadingConfidence(value); },
+                                  Qt::QueuedConnection);
+}
+
+std::shared_ptr<IPlateReader> MainWindow::chooseReader()
+{
+    m_readerSet.reset();
     // Armenia keeps the Latin reader alone and Iran the Persian one. Both countries run the two readers
     // and keep the reading that fits a plate format.
     const int choice = m_countryBox->currentIndex();
@@ -617,8 +654,9 @@ std::shared_ptr<IPlateReader> MainWindow::chooseReader() const
         return m_plateReader;
     if (choice == 1 || !m_plateReader)
         return m_persianReader;
-    return std::make_shared<PlateReaderSet>(std::vector<std::shared_ptr<IPlateReader>>{m_plateReader, m_persianReader},
-                                            selectedFormats());
+    m_readerSet = std::make_shared<PlateReaderSet>(std::vector<std::shared_ptr<IPlateReader>>{m_plateReader, m_persianReader},
+                                                   selectedFormats(), static_cast<float>(m_thresholdBox->value()));
+    return m_readerSet;
 }
 
 PlateFormatRegistry MainWindow::selectedFormats() const
@@ -638,9 +676,9 @@ void MainWindow::showCounters(const PassageCounters& counters)
 {
     m_counterValues = counters;
     // %L uses the digits of the chosen language.
-    m_counters->setText(tr("Crossed %L1 | Read %L2 | Unknown %L3 | No plate %L4 | Dropped frames %L5")
-                            .arg(counters.crossed).arg(counters.read).arg(counters.unknownFormat)
-                            .arg(counters.notVisible).arg(m_dropped));
+    m_counters->setText(tr("Crossed %L1 | Read %L2 | Partly read %L3 | Unknown %L4 | No plate %L5 | Dropped frames %L6")
+                            .arg(counters.crossed).arg(counters.read).arg(counters.partlyRead)
+                            .arg(counters.unknownFormat).arg(counters.notVisible).arg(m_dropped));
 }
 
 void MainWindow::setStatus(Text text)

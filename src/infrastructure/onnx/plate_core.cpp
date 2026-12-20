@@ -155,7 +155,8 @@ std::optional<PlateReading> decodeText(const float* probabilities, std::size_t v
     }
     if (text.empty())
         return std::nullopt;
-    return PlateReading{encodeUtf8(text), *std::min_element(scores.begin(), scores.end())};
+    const float lowest = *std::min_element(scores.begin(), scores.end());
+    return PlateReading{encodeUtf8(text), lowest, std::move(scores)};
 }
 
 std::u32string parseLabelList(std::string_view json)
@@ -241,7 +242,8 @@ std::optional<PlateReading> decodeCtc(const float* logits, std::size_t steps, st
     }
     if (text.empty())
         return std::nullopt;
-    return PlateReading{encodeUtf8(text), *std::min_element(scores.begin(), scores.end())};
+    const float lowest = *std::min_element(scores.begin(), scores.end());
+    return PlateReading{encodeUtf8(text), lowest, std::move(scores)};
 }
 
 } // namespace vpr::plate
