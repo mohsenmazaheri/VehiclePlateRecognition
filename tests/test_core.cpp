@@ -1,5 +1,6 @@
 #include "application/line_crossing.h"
 #include "application/passage_pipeline.h"
+#include "application/plate_reader_set.h"
 #include "application/plate_voter.h"
 #include "domain/plate_format.h"
 #include "infrastructure/tracking/byte_tracker.h"
@@ -89,6 +90,27 @@ public:
     }
     int reads = 0;
 };
+
+// Answers with one set reading, or with nothing.
+class AnswerReader final : public IPlateReader {
+public:
+    explicit AnswerReader(std::optional<PlateReading> answer) : m_answer(std::move(answer)) {}
+    std::optional<PlateReading> read(const Image&) override { return m_answer; }
+
+private:
+    std::optional<PlateReading> m_answer;
+};
+
+std::shared_ptr<IPlateReader> answers(const char* text, float confidence)
+{
+    return std::make_shared<AnswerReader>(PlateReading{text, confidence});
+}
+
+std::optional<PlateReading> readWith(std::vector<std::shared_ptr<IPlateReader>> readers)
+{
+    PlateReaderSet set(std::move(readers), defaultPlateFormats());
+    return set.read(blankImage(100, 30));
+}
 
 } // namespace
 
@@ -521,6 +543,53 @@ private slots:
         pipeline.process(Frame{blankImage(1000, 1000, 160), 4});
         QCOMPARE(sink->events.size(), std::size_t{1});
         QCOMPARE(sink->events[0].status, PassageStatus::NotVisible);
+    }
+
+    // Several readers, one per script.
+
+    void theReadingThatFitsAFormatWinsOverAMoreConfidentOne()
+    {
+        // A Latin reader sure of a wrong text, a Persian reader less sure of an Iranian plate.
+        const auto reading = readWith({answers("12J34567", 0.97F), answers(encodeUtf8(U"12ج34567").c_str(), 0.92F)});
+        QVERIFY(reading);
+        QCOMPARE(reading->text, encodeUtf8(U"12ج34567"));
+    }
+
+    void anArmenianPlateReadByTheLatinReaderIsKept()
+    {
+        // The Persian reader turns Latin letters into something that fits no format.
+        const auto reading = readWith({answers("21QA308", 0.95F), answers(encodeUtf8(U"21ب308").c_str(), 0.6F)});
+        QVERIFY(reading);
+        QCOMPARE(reading->text, std::string("21QA308"));
+    }
+
+    void amongFittingReadingsTheMostConfidentWins()
+    {
+        const auto reading = readWith({answers("21QA308", 0.91F), answers("21QA309", 0.98F)});
+        QVERIFY(reading);
+        QCOMPARE(reading->text, std::string("21QA309"));
+    }
+
+    void withoutAFittingReadingTheMostConfidentIsReturned()
+    {
+        const auto reading = readWith({answers("ABC", 0.7F), answers("XYZ12", 0.8F)});
+        QVERIFY(reading);
+        QCOMPARE(reading->text, std::string("XYZ12"));
+    }
+
+    void readersWithoutAnAnswerAreSkipped()
+    {
+        auto nothing = std::make_shared<AnswerReader>(std::nullopt);
+        QVERIFY(!readWith({nothing, nothing}));
+        const auto reading = readWith({nothing, answers("21QA308", 0.9F)});
+        QVERIFY(reading);
+        QCOMPARE(reading->text, std::string("21QA308"));
+    }
+
+    void aSetNeedsReaders()
+    {
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, PlateReaderSet({}, defaultPlateFormats()));
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, PlateReaderSet({nullptr}, defaultPlateFormats()));
     }
 };
 

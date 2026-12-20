@@ -25,7 +25,8 @@ target_include_directories(vpr_domain PUBLIC src)
 add_library(vpr_application STATIC
     src/application/line_crossing.cpp
     src/application/plate_voter.cpp
-    src/application/passage_pipeline.cpp)
+    src/application/passage_pipeline.cpp
+    src/application/plate_reader_set.cpp)
 target_link_libraries(vpr_application PUBLIC vpr_domain)
 
 add_library(vpr_tracking STATIC src/infrastructure/tracking/byte_tracker.cpp)
@@ -38,7 +39,8 @@ target_link_libraries(vpr_simulation PUBLIC vpr_domain)
 add_library(vpr_model_core STATIC
     src/infrastructure/onnx/resize.cpp
     src/infrastructure/onnx/yolox_core.cpp
-    src/infrastructure/onnx/plate_core.cpp)
+    src/infrastructure/onnx/plate_core.cpp
+    src/infrastructure/onnx/plate_enhance.cpp)
 target_link_libraries(vpr_model_core PUBLIC vpr_domain)
 
 # ONNX Runtime is optional: without it the project builds and tests, but real video shows no detections.

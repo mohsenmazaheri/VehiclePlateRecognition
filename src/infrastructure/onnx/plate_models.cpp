@@ -2,6 +2,7 @@
 
 #include "onnx_session.h"
 #include "plate_core.h"
+#include "plate_enhance.h"
 
 #include <array>
 #include <fstream>
@@ -141,6 +142,70 @@ std::optional<PlateReading> SlotPlateReader::read(const Image& plateCrop)
 
     return plate::decodeText(outputs[0].GetTensorData<float>(),
                              outputs[0].GetTensorTypeAndShapeInfo().GetElementCount(), d.config);
+}
+
+struct CtcPlateReader::Impl {
+    Ort::Session session{nullptr};
+    std::string inputName;
+    std::string outputName;
+    std::u32string labels;
+    int inputWidth = 0;
+    int inputHeight = 0;
+    std::vector<float> tensor;
+};
+
+CtcPlateReader::CtcPlateReader(const std::filesystem::path& modelPath, const std::filesystem::path& labelsPath)
+    : m_impl(std::make_unique<Impl>())
+{
+    Impl& d = *m_impl;
+    std::ifstream file(labelsPath, std::ios::binary);
+    if (!file)
+        throw std::runtime_error("Plate labels not found: " + labelsPath.string());
+    std::ostringstream text;
+    text << file.rdbuf();
+    d.labels = plate::parseLabelList(text.str());
+
+    d.session = onnx::openSession(modelPath);
+    d.inputName = inputNameOf(d.session);
+    d.outputName = outputNameOf(d.session, 0);
+
+    const Ort::TypeInfo typeInfo = d.session.GetInputTypeInfo(0);
+    const auto info = typeInfo.GetTensorTypeAndShapeInfo();
+    const auto shape = info.GetShape();
+    if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT || shape.size() != 4 || shape[1] != 1
+        || shape[2] <= 0 || shape[3] <= 0) {
+        throw std::runtime_error("Plate reader: expected a greyscale input of 1 x 1 x height x width");
+    }
+    d.inputHeight = static_cast<int>(shape[2]);
+    d.inputWidth = static_cast<int>(shape[3]);
+}
+
+CtcPlateReader::~CtcPlateReader() = default;
+
+std::optional<PlateReading> CtcPlateReader::read(const Image& plateCrop)
+{
+    if (plateCrop.empty())
+        return std::nullopt;
+
+    Impl& d = *m_impl;
+    const plate::GrayImage input = plate::enhancePlate(plateCrop, d.inputWidth, d.inputHeight);
+    d.tensor.resize(input.pixels.size());
+    for (std::size_t i = 0; i < input.pixels.size(); ++i)
+        d.tensor[i] = input.pixels[i] / 255.0F;
+
+    const std::array<std::int64_t, 4> shape{1, 1, d.inputHeight, d.inputWidth};
+    const auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+    const Ort::Value value = Ort::Value::CreateTensor<float>(memory, d.tensor.data(), d.tensor.size(), shape.data(),
+                                                             shape.size());
+    const char* inputNames[] = {d.inputName.c_str()};
+    const char* outputNames[] = {d.outputName.c_str()};
+    const auto outputs = d.session.Run(Ort::RunOptions{nullptr}, inputNames, &value, 1, outputNames, 1);
+
+    const auto outputShape = outputs[0].GetTensorTypeAndShapeInfo().GetShape();
+    if (outputShape.size() != 3)
+        throw std::runtime_error("Plate reader output is not batch x steps x classes");
+    return plate::decodeCtc(outputs[0].GetTensorData<float>(), static_cast<std::size_t>(outputShape[1]),
+                            static_cast<std::size_t>(outputShape[2]), d.labels);
 }
 
 } // namespace vpr

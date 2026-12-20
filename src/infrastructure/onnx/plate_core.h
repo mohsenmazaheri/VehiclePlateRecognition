@@ -46,4 +46,14 @@ void prepareReaderInput(const Image& plate, const ReaderConfig& config, std::vec
 [[nodiscard]] std::optional<PlateReading> decodeText(const float* probabilities, std::size_t values,
                                                      const ReaderConfig& config);
 
+// Reads the character list of a whole plate reader: a JSON array of strings, one character each,
+// index i being class i. Throws std::runtime_error if it is not such an array.
+[[nodiscard]] std::u32string parseLabelList(std::string_view json);
+
+// `logits` holds steps x classes raw scores of a reader trained with CTC, the last class being the
+// blank. Takes the best class of each step, joins repeats and drops blanks. The confidence is the
+// lowest probability of a kept character, as in decodeText.
+[[nodiscard]] std::optional<PlateReading> decodeCtc(const float* logits, std::size_t steps, std::size_t classes,
+                                                    std::u32string_view labels);
+
 } // namespace vpr::plate

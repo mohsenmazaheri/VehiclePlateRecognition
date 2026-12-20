@@ -25,6 +25,8 @@ const QString kSamples = qEnvironmentVariableIsSet("VPR_PLATE_SAMPLES") ? qEnvir
 const QString kDetectorFile = QStringLiteral("/yolo-v9-t-640-license-plates-end2end.onnx");
 const QString kReaderFile = QStringLiteral("/cct_s_v2_global.onnx");
 const QString kConfigFile = QStringLiteral("/cct_s_v2_global_plate_config.yaml");
+const QString kPersianReaderFile = QStringLiteral("/platrix_ocr_crnn.onnx");
+const QString kPersianLabelsFile = QStringLiteral("/platrix_ocr_crnn.labels.json");
 
 } // namespace
 
@@ -40,6 +42,10 @@ private slots:
         m_detector = std::make_unique<YoloV9PlateDetector>((kModels + kDetectorFile).toStdWString());
         m_reader = std::make_unique<SlotPlateReader>((kModels + kReaderFile).toStdWString(),
                                                      (kModels + kConfigFile).toStdWString());
+        if (QFile::exists(kModels + kPersianReaderFile) && QFile::exists(kModels + kPersianLabelsFile)) {
+            m_persianReader = std::make_unique<CtcPlateReader>((kModels + kPersianReaderFile).toStdWString(),
+                                                               (kModels + kPersianLabelsFile).toStdWString());
+        }
     }
 
     void anEmptyPictureHasNoPlate()
@@ -60,10 +66,27 @@ private slots:
         }
     }
 
+    void thePersianReaderGivesAnAnswerWithoutFailing()
+    {
+        if (!m_persianReader)
+            QSKIP("Persian plate reader not downloaded, run scripts/fetch-dependencies.sh");
+        // Small and large crops: the small one is enlarged before reading, the large one shrunk.
+        for (const QSize size : {QSize(60, 15), QSize(300, 70)}) {
+            QImage grey(size, QImage::Format_RGB888);
+            grey.fill(Qt::gray);
+            const auto reading = m_persianReader->read(qt::toDomainImage(grey, 0));
+            if (reading) {
+                QVERIFY(reading->confidence >= 0.0F);
+                QVERIFY(reading->confidence <= 1.0F);
+            }
+        }
+    }
+
     void missingFilesAreReported()
     {
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, YoloV9PlateDetector(L"does-not-exist.onnx"));
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, SlotPlateReader(L"does-not-exist.onnx", L"does-not-exist.yaml"));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, CtcPlateReader(L"does-not-exist.onnx", L"does-not-exist.json"));
     }
 
     void handCheckedPhotosAreRead()
@@ -103,6 +126,7 @@ private slots:
 private:
     std::unique_ptr<YoloV9PlateDetector> m_detector;
     std::unique_ptr<SlotPlateReader> m_reader;
+    std::unique_ptr<CtcPlateReader> m_persianReader;
 };
 
 QTEST_GUILESS_MAIN(TestRealPlates)

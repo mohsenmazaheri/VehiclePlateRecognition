@@ -13,10 +13,10 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 | Layer | Folder | Contains | May depend on |
 | --- | --- | --- | --- |
 | Domain | src/domain | Images, tracks, events, ports, plate formats | Standard library only |
-| Application | src/application | PassagePipeline, LineCrossingDetector, PlateVoter | Domain |
+| Application | src/application | PassagePipeline, LineCrossingDetector, PlateVoter, PlateReaderSet | Domain |
 | Tracking adapter | src/infrastructure/tracking | ByteTracker | Domain |
 | Qt adapters | src/infrastructure/qt | Frame sources, output files, SQLite, worker thread | Application, Qt |
-| ONNX adapter | src/infrastructure/onnx | YoloxVehicleDetector, YoloV9PlateDetector, SlotPlateReader, model input and output | Domain, ONNX Runtime |
+| ONNX adapter | src/infrastructure/onnx | YoloxVehicleDetector, YoloV9PlateDetector, SlotPlateReader, CtcPlateReader, model input and output, plate clean up | Domain, ONNX Runtime |
 | Simulation | src/simulation | Synthetic scene for tests and demonstration | Domain |
 | Application shell | apps/test-ui | Test application and composition root | All layers |
 
@@ -28,7 +28,7 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 | IVehicleDetector | Find vehicles in a frame | YoloxVehicleDetector, and simulation for tests |
 | ITracker | Keep vehicle identity across frames | ByteTracker |
 | IPlateDetector | Find the plate in a vehicle crop | YoloV9PlateDetector with a trial model, and simulation for tests |
-| IPlateReader | Read the text of a plate crop | SlotPlateReader with a trial model for Latin letters, and simulation for tests |
+| IPlateReader | Read the text of a plate crop | SlotPlateReader with a trial model for Latin letters, CtcPlateReader with a trial model for Persian letters, PlateReaderSet that combines readers, and simulation for tests |
 | IPlateFormat | Validate and display the text of one plate format | PatternPlateFormat |
 | IPassageSink | Receive finished events | EvidenceSink, SqlitePassageRepository |
 | IPassageRepository | Search and delete stored events | SqlitePassageRepository |
@@ -77,8 +77,10 @@ All three models run on real Yerevan footage. Results are in section 11.
 - Vehicle detector: the published YOLOX-S model, Apache-2.0, keeping car, motorcycle, bus and truck.
 - Plate detector, trial: yolo-v9-t-640-license-plates-end2end from the open-image-models project. About 33 ms per vehicle on the CPU.
 - Plate reader, trial: cct_s_v2_global from the fast-plate-ocr project. One classifier per character position, Latin letters and digits only, and Armenia is among its training countries. About 12 ms per plate. It cannot read Iranian plates.
-- Licence of the trial models: both projects use the MIT licence for their code, but the plate detector comes from YOLOv9, whose original repository is GPL-3.0, and a third party model card states that the reader's training data is non commercial (CC-BY-NC-ND-4.0). This has not been confirmed at the source. They are used for trials only, not for a customer pilot.
-- Planned: our own plate detector and reader, trained on our data under licences that allow commercial use. A reader for Iran needs its own alphabet. The reader adapter only needs another config file for that.
+- Iranian plate reader, trial: ocr_crnn from the Platrix project, MIT licence. It reads the whole plate at once (CRNN with CTC) from a 128 x 32 greyscale picture, with digits and 22 Persian letters. The crop is first cleaned the way the model was trained: enlarged if short, denoised, local contrast, sharpened. These steps are written in plate_enhance.cpp without OpenCV and follow OpenCV closely: on 98 Iranian plate crops the cleaned pictures differ by 0.25 grey levels on average, and 93 readings are the same as with OpenCV. The 5 others were unsure readings that the 0.9 threshold drops anyway.
+- Reader choice: the test application uses the Latin reader for Armenia alone, the Persian reader for Iran alone, and PlateReaderSet for both countries. PlateReaderSet runs every reader and keeps the most confident reading that fits a configured format. When none fits, it keeps the most confident reading, which is then counted as an unknown format.
+- Licence of the trial models: the first two projects use the MIT licence for their code, but the plate detector comes from YOLOv9, whose original repository is GPL-3.0, and a third party model card states that the reader's training data is non commercial (CC-BY-NC-ND-4.0). This has not been confirmed at the source. The Platrix training scripts build plates from the Iranis character dataset, whose licence is not confirmed either. All are used for trials only, not for a customer pilot.
+- Planned: our own plate detector and readers, trained on our data under licences that allow commercial use.
 - Model files and trained weights stay out of git.
 
 ## 8. Threads
@@ -95,7 +97,7 @@ Implement IFrameSource, create it in the composition root, and call the frame ha
 
 ### Add a country
 
-Add a PatternPlateFormat definition, such as country code, pattern and display template. Then train the reader on its characters. An automated test shows that the format part needs no core change.
+Add a PatternPlateFormat definition, such as country code, pattern and display template. If the country uses another script, add a reader for it to the PlateReaderSet in the composition root. An automated test shows that the format part needs no core change.
 
 ### Add a model
 
@@ -109,9 +111,9 @@ The test application is in English, Persian and Armenian, and the language can b
 
 | Check | Covers | Status |
 | --- | --- | --- |
-| test_core, 29 tests | Formats, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, immediate reporting at the crossing, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
-| test_plate_core, 11 tests | Plate model input preparation, box decoding, reader config, text decoding, Persian alphabet, wrong shapes | Passing on Windows, MinGW 13.1, Qt 6.12 |
-| test_real_plates, 4 tests | Real plate models load and run. With hand checked photos in data/plate-samples, every plate must be read right | Passing on the same setup with 14 of 14 photos read right. The photo part skips on CI because the photos are private |
+| test_core, 35 tests | Formats, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, immediate reporting at the crossing, choice between several readers, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_plate_core, 23 tests | Plate model input preparation, box decoding, reader config, text decoding, Persian alphabet, wrong shapes, label list and CTC decoding, the clean up steps of the Persian reader | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_real_plates, 5 tests | Real plate models, the Persian reader included, load and run. With hand checked photos in data/plate-samples, every plate must be read right | Passing on the same setup with 14 of 14 photos read right. The photo part skips on CI because the photos are private |
 | test_qt_adapters, 7 tests | Image conversion, output files, database, deletion, full chain on a thread | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_yolox_core, 7 tests | YOLOX input preparation, output decoding, overlap removal, wrong shapes | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_real_detector, 3 tests | Real YOLOX-S on one sample picture, real detections crossing the line | Passing on the same setup, skipped when the model is not downloaded |
@@ -137,3 +139,20 @@ Seven phone videos from Yerevan, about 9.5 minutes in total, 1920 x 1080 at 30 f
 - The same vehicle was sometimes reported twice, when its track was lost and found again. At least two cases were seen. This is not handled yet.
 - Processing speed was about 4 to 11 frames per second, with the rest dropped by design. Some runs shared the processor with builds, so the lower numbers are not reliable.
 - Vehicles that crossed without being detected or tracked have not been counted, so coverage is unknown.
+
+## 12. Iranian footage and the second reader
+
+Three videos from fixed road cameras in Iran, about 22 minutes in total, 1280 x 960 and 2448 x 1000 at 15 frames per second, run on 20 December 2026. They were run with a replay tool that feeds every frame in order, so two set ups can be compared on exactly the same detections. The seven Yerevan videos were run the same way, with every second frame. Settings as in the test application: one plate read per frame, every second frame, 0.9 reading threshold. These are counts and an eye check, not a measured accuracy.
+
+| Videos | Set up | Crossed | Read | Unknown format | No plate read |
+| --- | --- | --- | --- | --- | --- |
+| Yerevan, 7 | Armenia, Latin reader | 241 | 196 | 4 | 41 |
+| Yerevan, 7 | Armenia and Iran, both readers | 241 | 196 | 4 | 41 |
+| Iran, 3 | Armenia, Latin reader | 608 | 0 | 1 | 607 |
+| Iran, 3 | Armenia and Iran, both readers | 608 | 247 | 28 | 333 |
+
+- On the Yerevan videos every one of the 241 passages had the same status and text with both set ups. The Persian reader never displaced an Armenian reading.
+- An eye check of 10 read Iranian plates, picked at random, found all 10 right.
+- Unknown format holds mostly yellow plates of taxis (letter ت) and public transport (letter ع). Their text was read, but they are not private plates. A few others missed a digit.
+- Most plates not read were found, but their reading stayed under the 0.9 threshold: blurred, dark or partly cut plates. A margin around the plate crop was tried and made reading worse, so the crop stays as the detector gives it.
+- The Yerevan counts differ from section 11 because this run takes every second frame, while the test application drops frames when it is busy.

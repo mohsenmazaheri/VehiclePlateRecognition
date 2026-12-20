@@ -60,4 +60,12 @@ fetch "$ocr/cct_s_v2_global_plate_config.yaml" "$root/models/cct_s_v2_global_pla
 fetch "https://github.com/ankandrew/open-image-models/releases/download/assets/yolo-v9-t-640-license-plates-end2end.onnx" \
       "$root/models/yolo-v9-t-640-license-plates-end2end.onnx" ""
 
+# Reader for Iranian plates (Persian digits and letters) from the Platrix project, MIT licence,
+# pinned to one revision of https://huggingface.co/Dibachain/Platrix.
+platrix="https://huggingface.co/Dibachain/Platrix/resolve/7684c9c53e82d6a4a97e96798b8262d9b713ab37"
+fetch "$platrix/ocr_crnn.onnx" "$root/models/platrix_ocr_crnn.onnx" \
+      "45f8c45f29eb1ee91f6274cb8d9c328da1a2050ea7d8596bae61f4a6b9f9fb1e"
+fetch "$platrix/ocr_crnn.labels.json" "$root/models/platrix_ocr_crnn.labels.json" \
+      "65a5b7dcb24234c6ea02cc93d58e8d9ef8e469f670f25f44d6b9cc8b2e2670bc"
+
 echo "ONNX Runtime: $ort_dir"

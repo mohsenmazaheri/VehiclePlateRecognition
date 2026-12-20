@@ -156,8 +156,16 @@
         <translation>خودروها: %1. مدل‌های پلاک بارگذاری نشدند، پس هیچ پلاکی خوانده نمی‌شود: %2</translation>
     </message>
     <message>
-        <source>Vehicles: %1. Plates: trial models, Latin letters only, so Iranian plates are not read yet.</source>
-        <translation>خودروها: %1. پلاک‌ها: مدل‌های آزمایشی که فقط حروف لاتین را می‌شناسند، پس پلاک ایران هنوز خوانده نمی‌شود.</translation>
+        <source>Vehicles: %1. Plates: trial models. The Persian reader was not found, so Iranian plates are not read. Run scripts/fetch-dependencies.sh.</source>
+        <translation>خودروها: %1. پلاک‌ها: مدل‌های آزمایشی. مدل خواندن حروف فارسی پیدا نشد، پس پلاک ایران خوانده نمی‌شود. scripts/fetch-dependencies.sh را اجرا کنید.</translation>
+    </message>
+    <message>
+        <source>Vehicles: %1. Plates: trial models. The Persian reader failed to load, so Iranian plates are not read: %2</source>
+        <translation>خودروها: %1. پلاک‌ها: مدل‌های آزمایشی. مدل خواندن حروف فارسی بارگذاری نشد، پس پلاک ایران خوانده نمی‌شود: %2</translation>
+    </message>
+    <message>
+        <source>Vehicles: %1. Plates: trial models, Latin letters for Armenia and Persian letters for Iran.</source>
+        <translation>خودروها: %1. پلاک‌ها: مدل‌های آزمایشی، حروف لاتین برای ارمنستان و حروف فارسی برای ایران.</translation>
     </message>
     <message>
         <source>Built without ONNX Runtime, so no vehicles are detected. Run scripts/fetch-dependencies.sh and rebuild.</source>

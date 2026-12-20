@@ -23,7 +23,7 @@ No public Armenian plate dataset was found. A 2023 student project at the Americ
 | --- | --- | --- | --- |
 | Armenia | 2 digits, 2 Latin letters, 3 digits | 12 AB 345 | Confirmed on Yerevan footage, where it is the most common series |
 | Armenia | 3 digits, 2 Latin letters, 2 digits | 123 AB 45 | Common on Yerevan footage. Secondary sources call it a government series, but the project owner confirmed on 5 November 2026 that it is private |
-| Iran | 2 digits, 1 Persian letter, 3 digits, 2 digit region code | 12 ‎ب‎ 345 67 | The list of private letters in the code must be confirmed with labelled data |
+| Iran | 2 digits, 1 Persian letter, 3 digits, 2 digit region code | 12 ‎ب‎ 345 67 | The list of private letters in the code must be confirmed with labelled data. Taxi (ت) and public transport (ع) plates have the same layout but are not private, so they count as unknown format |
 
 ## 4. Filming guide
 

@@ -1,9 +1,13 @@
 // Plate model input and output handling, checked with hand made tensors. No model runtime is needed.
+#include "domain/plate_format.h"
 #include "infrastructure/onnx/plate_core.h"
+#include "infrastructure/onnx/plate_enhance.h"
 #include "infrastructure/onnx/resize.h"
 
 #include <QtTest>
 
+#include <algorithm>
+#include <cmath>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -26,6 +30,20 @@ Image solid(int width, int height, std::uint8_t r, std::uint8_t g, std::uint8_t 
     image.height = height;
     image.pixels = std::move(pixels);
     return image;
+}
+
+plate::GrayImage gray(int width, int height, std::vector<std::uint8_t> pixels)
+{
+    plate::GrayImage image;
+    image.width = width;
+    image.height = height;
+    image.pixels = std::move(pixels);
+    return image;
+}
+
+bool allEqual(const plate::GrayImage& image, int value)
+{
+    return std::all_of(image.pixels.begin(), image.pixels.end(), [value](std::uint8_t p) { return p == value; });
 }
 
 plate::ReaderConfig smallConfig()
@@ -156,6 +174,114 @@ private slots:
         QCOMPARE(int{tensor[0]}, 7);
         QCOMPARE(int{tensor[1]}, 8);
         QCOMPARE(int{tensor[23]}, 9);
+    }
+
+    // Whole plate (CTC) reader.
+
+    void theLabelListIsRead()
+    {
+        QCOMPARE(plate::parseLabelList(R"( ["0", "1", "\u0628", "ی"] )"), std::u32string(U"01بی"));
+        QCOMPARE(plate::parseLabelList("\xEF\xBB\xBF[\"A\",\"\\\"\"]"), std::u32string(U"A\""));
+    }
+
+    void aBadLabelListIsRefused()
+    {
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, plate::parseLabelList(""));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, plate::parseLabelList("[]"));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, plate::parseLabelList(R"(["AB"])"));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, plate::parseLabelList(R"(["A" "B"])"));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, plate::parseLabelList(R"(["A")"));
+    }
+
+    void ctcJoinsRepeatsAndDropsBlanks()
+    {
+        // Labels "1", "ب", blank last. Steps: 1 1 blank 1 ب ب blank: reads "11ب".
+        const std::u32string labels = U"1ب";
+        const std::vector<float> logits{5, 0, 0, 5, 0, 0, 0, 0, 5, 5, 0, 0, 0, 5, 0, 0, 5, 0, 0, 0, 5};
+        const auto reading = plate::decodeCtc(logits.data(), 7, 3, labels);
+        QVERIFY(reading);
+        QCOMPARE(reading->text, encodeUtf8(U"11ب"));
+        // Each kept step has probability e^5 / (e^5 + 2) = 0.9867.
+        QVERIFY(std::abs(reading->confidence - 0.9867F) < 0.001F);
+    }
+
+    void ctcKeepsTheLowestCharacterScore()
+    {
+        const std::u32string labels = U"AB";
+        const std::vector<float> logits{5, 0, 0, 0, 1, 0};  // A sure, B unsure
+        const auto reading = plate::decodeCtc(logits.data(), 2, 3, labels);
+        QVERIFY(reading);
+        QCOMPARE(reading->text, std::string("AB"));
+        QVERIFY(std::abs(reading->confidence - 0.5761F) < 0.001F);  // e / (e + 2)
+    }
+
+    void onlyBlanksReadAsNothing()
+    {
+        const std::vector<float> logits{0, 0, 9, 0, 0, 9};
+        QVERIFY(!plate::decodeCtc(logits.data(), 2, 3, U"AB"));
+    }
+
+    void aCtcOutputThatDoesNotMatchTheLabelsIsRefused()
+    {
+        const std::vector<float> logits(8, 0.0F);
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, plate::decodeCtc(logits.data(), 2, 4, U"AB"));
+    }
+
+    // Plate clean up for the CTC reader. Values checked against OpenCV.
+
+    void greyUsesTheOpenCvWeights()
+    {
+        const auto g = plate::toGray(solid(2, 1, 200, 100, 50));
+        QCOMPARE(int{g.pixels[0]}, 124);  // 0.299 * 200 + 0.587 * 100 + 0.114 * 50
+    }
+
+    void aFlatPictureStaysFlatThroughEveryStep()
+    {
+        const plate::GrayImage flat = gray(20, 12, std::vector<std::uint8_t>(240, 90));
+        QVERIFY(allEqual(plate::bilateralFilter(flat, 5, 45.0, 45.0), 90));
+        QVERIFY(allEqual(plate::unsharpMask(flat, 1.0, 0.4), 90));
+        QVERIFY(allEqual(plate::resizeArea(flat, 7, 5), 90));
+        QVERIFY(allEqual(plate::resizeCubic(flat, 33, 40), 90));
+    }
+
+    void shrinkingAveragesTheCoveredPixels()
+    {
+        const auto small = plate::resizeArea(gray(4, 2, {0, 100, 200, 40, 0, 100, 200, 40}), 2, 1);
+        QCOMPARE(small.width, 2);
+        QCOMPARE(small.height, 1);
+        QCOMPARE(int{small.pixels[0]}, 50);
+        QCOMPARE(int{small.pixels[1]}, 120);
+    }
+
+    void denoisingKeepsAStrongEdge()
+    {
+        // A black to white step: the colour weight keeps each side from bleeding into the other.
+        std::vector<std::uint8_t> pixels;
+        for (int y = 0; y < 6; ++y)
+            for (int x = 0; x < 10; ++x)
+                pixels.push_back(x < 5 ? 0 : 255);
+        const auto out = plate::bilateralFilter(gray(10, 6, pixels), 5, 45.0, 45.0);
+        QCOMPARE(int{out.at(4, 3)}, 0);
+        QCOMPARE(int{out.at(5, 3)}, 255);
+    }
+
+    void localContrastStretchesAFaintPattern()
+    {
+        std::vector<std::uint8_t> pixels;
+        for (int y = 0; y < 16; ++y)
+            for (int x = 0; x < 16; ++x)
+                pixels.push_back((x + y) % 2 ? 110 : 100);
+        const auto out = plate::clahe(gray(16, 16, pixels), 2.0, 8);
+        const auto [low, high] = std::minmax_element(out.pixels.begin(), out.pixels.end());
+        QVERIFY(*high - *low > 10);
+    }
+
+    void thePlateIsCleanedToTheModelInputSize()
+    {
+        const auto out = plate::enhancePlate(solid(150, 30, 80, 80, 80), 128, 32);
+        QCOMPARE(out.width, 128);
+        QCOMPARE(out.height, 32);
+        QCOMPARE(out.pixels.size(), std::size_t{128 * 32});
     }
 };
 

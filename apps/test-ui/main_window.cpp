@@ -1,5 +1,6 @@
 #include "main_window.h"
 
+#include "application/plate_reader_set.h"
 #include "domain/plate_format.h"
 #include "image_box.h"
 #include "infrastructure/qt/evidence_sink.h"
@@ -77,9 +78,23 @@ private:
 
 // A plate reads left to right in every language. Without this mark a right to left window shows
 // "777 OQ 01" as "OQ 01 777".
+// Plates read left to right in every language. A Persian letter is also fenced with left to right
+// marks, or it pulls the digits around it into right to left order: "12ت34567" would show as
+// "1234567ت". Texts in a plate format already carry these marks, raw unknown texts do not.
 QString leftToRight(const QString& text)
 {
-    return text.isEmpty() ? text : QChar(0x202A) + text + QChar(0x202C);
+    if (text.isEmpty())
+        return text;
+    QString out(QChar(0x202A));
+    for (const QChar c : text) {
+        const bool rightToLeft = c.direction() == QChar::DirR || c.direction() == QChar::DirAL;
+        if (rightToLeft)
+            out += QChar(0x200E);
+        out += c;
+        if (rightToLeft)
+            out += QChar(0x200E);
+    }
+    return out + QChar(0x202C);
 }
 
 QString statusText(PassageStatus status)
@@ -146,6 +161,9 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
     m_countryBox = new QComboBox(this);
     for (int i = 0; i < 3; ++i)
         m_countryBox->addItem(QString());
+    // Both countries by default: on the Yerevan test videos this reads every Armenian plate exactly as
+    // Armenia alone does, and Iranian plates are read too.
+    m_countryBox->setCurrentIndex(2);
     m_toolbar->addWidget(m_countryBox);
     m_startButton = new QPushButton(this);
     m_stopButton = new QPushButton(this);
@@ -297,7 +315,7 @@ void MainWindow::start()
     m_detectorStatus = demo ? Text([] { return QString(); }) : prepareDetectors();
     const std::shared_ptr<IVehicleDetector> vehicleDetector = m_vehicleDetector;
     const std::shared_ptr<IPlateDetector> plateDetector = m_plateDetector;
-    const std::shared_ptr<IPlateReader> plateReader = m_plateReader;
+    const std::shared_ptr<IPlateReader> plateReader = chooseReader();
 
     const QDir store(demo ? QDir(m_dataDirectory).filePath(QStringLiteral("demo")) : m_dataDirectory);
     const QString database = store.filePath(QStringLiteral("passages.db"));
@@ -417,8 +435,30 @@ MainWindow::Text MainWindow::prepareDetectors()
             };
         }
     }
+    if (!m_persianReader) {
+        const QString reader = findModel(QStringLiteral("platrix_ocr_crnn.onnx"));
+        const QString labels = findModel(QStringLiteral("platrix_ocr_crnn.labels.json"));
+        if (reader.isEmpty() || labels.isEmpty()) {
+            return [vehicles] {
+                return tr("Vehicles: %1. Plates: trial models. The Persian reader was not found, so Iranian plates are "
+                          "not read. Run scripts/fetch-dependencies.sh.")
+                    .arg(vehicles());
+            };
+        }
+        try {
+            m_persianReader = std::make_shared<CtcPlateReader>(reader.toStdWString(), labels.toStdWString());
+        } catch (const std::exception& error) {
+            const QString reason = QString::fromUtf8(error.what());
+            return [vehicles, reason] {
+                return tr("Vehicles: %1. Plates: trial models. The Persian reader failed to load, so Iranian plates "
+                          "are not read: %2")
+                    .arg(vehicles(), reason);
+            };
+        }
+    }
     return [vehicles] {
-        return tr("Vehicles: %1. Plates: trial models, Latin letters only, so Iranian plates are not read yet.").arg(vehicles());
+        return tr("Vehicles: %1. Plates: trial models, Latin letters for Armenia and Persian letters for Iran.")
+            .arg(vehicles());
     };
 #else
     return [] { return tr("Built without ONNX Runtime, so no vehicles are detected. Run scripts/fetch-dependencies.sh and rebuild."); };
@@ -566,6 +606,19 @@ bool MainWindow::demoSelected() const
 qt::SqlitePassageRepository& MainWindow::repository() const
 {
     return demoSelected() ? *m_demoRepository : *m_repository;
+}
+
+std::shared_ptr<IPlateReader> MainWindow::chooseReader() const
+{
+    // Armenia keeps the Latin reader alone and Iran the Persian one. Both countries run the two readers
+    // and keep the reading that fits a plate format.
+    const int choice = m_countryBox->currentIndex();
+    if (choice == 0 || !m_persianReader)
+        return m_plateReader;
+    if (choice == 1 || !m_plateReader)
+        return m_persianReader;
+    return std::make_shared<PlateReaderSet>(std::vector<std::shared_ptr<IPlateReader>>{m_plateReader, m_persianReader},
+                                            selectedFormats());
 }
 
 PlateFormatRegistry MainWindow::selectedFormats() const

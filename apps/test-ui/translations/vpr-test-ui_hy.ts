@@ -156,8 +156,16 @@
         <translation>Մեքենաներ: %1։ Համարանիշի մոդելները չհաջողվեց բեռնել, ուստի համարանիշեր չեն կարդացվում: %2</translation>
     </message>
     <message>
-        <source>Vehicles: %1. Plates: trial models, Latin letters only, so Iranian plates are not read yet.</source>
-        <translation>Մեքենաներ: %1։ Համարանիշեր: փորձնական մոդելներ, միայն լատինական տառեր, ուստի իրանական համարանիշերը դեռ չեն կարդացվում։</translation>
+        <source>Vehicles: %1. Plates: trial models. The Persian reader was not found, so Iranian plates are not read. Run scripts/fetch-dependencies.sh.</source>
+        <translation>Մեքենաներ: %1։ Համարանիշեր: փորձնական մոդելներ։ Պարսկերեն տառերի ընթերցման մոդելը չի գտնվել, ուստի իրանական համարանիշերը չեն կարդացվում։ Գործարկեք scripts/fetch-dependencies.sh։</translation>
+    </message>
+    <message>
+        <source>Vehicles: %1. Plates: trial models. The Persian reader failed to load, so Iranian plates are not read: %2</source>
+        <translation>Մեքենաներ: %1։ Համարանիշեր: փորձնական մոդելներ։ Պարսկերեն տառերի ընթերցման մոդելը չհաջողվեց բեռնել, ուստի իրանական համարանիշերը չեն կարդացվում: %2</translation>
+    </message>
+    <message>
+        <source>Vehicles: %1. Plates: trial models, Latin letters for Armenia and Persian letters for Iran.</source>
+        <translation>Մեքենաներ: %1։ Համարանիշեր: փորձնական մոդելներ, լատինական տառեր Հայաստանի և պարսկերեն տառեր Իրանի համար։</translation>
     </message>
     <message>
         <source>Built without ONNX Runtime, so no vehicles are detected. Run scripts/fetch-dependencies.sh and rebuild.</source>

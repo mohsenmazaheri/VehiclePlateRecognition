@@ -158,4 +158,90 @@ std::optional<PlateReading> decodeText(const float* probabilities, std::size_t v
     return PlateReading{encodeUtf8(text), *std::min_element(scores.begin(), scores.end())};
 }
 
+std::u32string parseLabelList(std::string_view json)
+{
+    const auto fail = [] { throw std::runtime_error("Plate labels: expected a JSON array of one character strings"); };
+    std::u32string labels;
+    std::size_t i = 0;
+    const auto skipSpace = [&] {
+        while (i < json.size() && (json[i] == ' ' || json[i] == '\n' || json[i] == '\r' || json[i] == '\t'))
+            ++i;
+    };
+    skipSpace();
+    if (i < json.size() && json.compare(i, 3, "\xEF\xBB\xBF") == 0)  // byte order mark
+        i += 3;
+    skipSpace();
+    if (i >= json.size() || json[i++] != '[')
+        fail();
+    skipSpace();
+    if (i < json.size() && json[i] == ']')
+        fail();
+    while (true) {
+        skipSpace();
+        if (i >= json.size() || json[i++] != '"')
+            fail();
+        std::string item;
+        while (i < json.size() && json[i] != '"') {
+            if (json[i] == '\\') {
+                if (++i >= json.size())
+                    fail();
+                const char e = json[i++];
+                if (e == 'u') {
+                    if (i + 4 > json.size())
+                        fail();
+                    const auto code = static_cast<char32_t>(std::stoul(std::string(json.substr(i, 4)), nullptr, 16));
+                    i += 4;
+                    item += encodeUtf8(std::u32string(1, code));
+                } else {
+                    item.push_back(e);
+                }
+            } else {
+                item.push_back(json[i++]);
+            }
+        }
+        if (i >= json.size())
+            fail();
+        ++i;  // closing quote
+        const std::u32string character = decodeUtf8(item);
+        if (character.size() != 1)
+            fail();
+        labels += character;
+        skipSpace();
+        if (i < json.size() && json[i] == ',') {
+            ++i;
+            continue;
+        }
+        if (i < json.size() && json[i] == ']')
+            return labels;
+        fail();
+    }
+}
+
+std::optional<PlateReading> decodeCtc(const float* logits, std::size_t steps, std::size_t classes,
+                                      std::u32string_view labels)
+{
+    if (classes != labels.size() + 1)
+        throw std::runtime_error("Plate reader output does not match its labels");
+    const std::size_t blank = classes - 1;
+
+    std::u32string text;
+    std::vector<float> scores;
+    std::size_t previous = blank;
+    for (std::size_t step = 0; step < steps; ++step) {
+        const float* row = logits + step * classes;
+        const auto best = static_cast<std::size_t>(std::max_element(row, row + classes) - row);
+        if (best != blank && best != previous) {
+            double total = 0.0;
+            for (std::size_t c = 0; c < classes; ++c)
+                total += std::exp(static_cast<double>(row[c]) - row[best]);
+            text.push_back(labels[best]);
+            scores.push_back(static_cast<float>(1.0 / total));
+        }
+        previous = best;
+    }
+    if (text.empty())
+        return std::nullopt;
+    return PlateReading{encodeUtf8(text), *std::min_element(scores.begin(), scores.end())};
+}
+
 } // namespace vpr::plate

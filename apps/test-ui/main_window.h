@@ -75,6 +75,7 @@ private:
     Text prepareDetectors();
     [[nodiscard]] bool demoSelected() const;
     [[nodiscard]] vpr::qt::SqlitePassageRepository& repository() const;
+    [[nodiscard]] std::shared_ptr<vpr::IPlateReader> chooseReader() const;
     [[nodiscard]] vpr::PlateFormatRegistry selectedFormats() const;
 
     Language& m_language;
@@ -99,7 +100,8 @@ private:
     QString m_presetVideo;
     std::shared_ptr<vpr::IVehicleDetector> m_vehicleDetector;
     std::shared_ptr<vpr::IPlateDetector> m_plateDetector;
-    std::shared_ptr<vpr::IPlateReader> m_plateReader;
+    std::shared_ptr<vpr::IPlateReader> m_plateReader;    // Latin letters, Armenian plates
+    std::shared_ptr<vpr::IPlateReader> m_persianReader;  // Persian letters, Iranian plates
     QString m_executionProvider;  // where the vehicle model runs, for example "CPU"
     Text m_status;
     Text m_detectorStatus;

@@ -9,15 +9,18 @@ Target plates: standard private plates of Armenia and Iran.
 *The test tool on a phone video from Yerevan. The second half of every plate number, and the people in one car, are pixelated for privacy.*
 
 **Status: early development.** The architecture, tracking, line crossing, plate voting, storage and test UI work and are tested.
-Vehicles are detected with a pretrained YOLOX-S model, and plates are found and read with two published **trial** models, all on the CPU.
-On seven phone videos from Yerevan, 229 vehicles crossed the line and 191 plates were read in a private Armenian format.
-**Accuracy has not been measured yet**, because no labelled test set exists. The trial reader knows Latin letters only, so Iranian
-plates cannot be read yet, and the trial models are not cleared for commercial use (see Third party licences).
+Vehicles are detected with a pretrained YOLOX-S model, and plates are found and read with published **trial** models, all on the CPU:
+one reader for Latin letters (Armenia) and one for Persian digits and letters (Iran). With both countries chosen, the reading that
+fits a plate format is kept. On seven phone videos from Yerevan, 241 vehicles crossed the line and 196 plates were read in a private
+Armenian format, the same plates with or without the Persian reader. On three Iranian road camera videos, 608 vehicles crossed
+and 247 plates were read in the private Iranian format.
+**Accuracy has not been measured yet**, because no labelled test set exists, and the trial models are not cleared for commercial
+use (see Third party licences).
 
 ## Build
 
-Requires CMake 3.21+, a C++20 compiler and Qt 6.5+ with Multimedia. Real detection also needs ONNX Runtime, the YOLOX-S vehicle model and two trial plate models:
-`scripts/fetch-dependencies.sh` downloads about 135 MB into `third_party/` and `models/` and checks the checksums. Run it in bash
+Requires CMake 3.21+, a C++20 compiler and Qt 6.5+ with Multimedia. Real detection also needs ONNX Runtime, the YOLOX-S vehicle model and three trial plate models:
+`scripts/fetch-dependencies.sh` downloads about 145 MB into `third_party/` and `models/` and checks the checksums. Run it in bash
 (Git Bash on Windows) before configuring. Without them the project still builds, and real video shows no detections.
 
 ```bash
@@ -31,6 +34,7 @@ ctest --test-dir build --output-on-failure
 ```
 
 Run `build/apps/test-ui/vpr-test-ui`, choose **Synthetic demo** or **Video file...** and press Start. Drag either end of the yellow line to move it.
+The plate list in the toolbar sets which countries are accepted: Armenia, Iran, or both (the default).
 When a vehicle crosses the line, its plate text, plate photo and vehicle photo show at once and a row is added to the table.
 The table lists the passages of the current run; type in the search box to find stored passages of earlier runs.
 The window is in English, Persian and Armenian: choose the language at the right end of the toolbar, also while a video runs.
@@ -79,6 +83,7 @@ The test tool deletes stored passages and their photos after 30 days.
 | YOLOX and its YOLOX-S model | Apache-2.0 | Downloaded, not in this repository |
 | Plate detector `yolo-v9-t-640-license-plates-end2end`, from ankandrew/open-image-models | Project code MIT. The model comes from YOLOv9, whose original repository is GPL-3.0 | Trial only, downloaded, not in this repository |
 | Plate reader `cct_s_v2_global`, from ankandrew/fast-plate-ocr | Project code MIT. A third party model card states the training data is CC-BY-NC-ND-4.0, not confirmed at the source | Trial only, downloaded, not in this repository |
+| Iranian plate reader `ocr_crnn`, from the Platrix project (AliAkrami1375/Platrix, Dibachain/Platrix) | Code and models MIT. Its training scripts build plates from the Iranis character dataset, whose licence is not confirmed | Trial only, downloaded, not in this repository |
 
-The two plate models are for trials. Their licences have not been settled for commercial use, so they must be replaced by
+The plate models are for trials. Their licences have not been settled for commercial use, so they must be replaced by
 our own models before any customer pilot. The code does not depend on them: any model behind `IPlateDetector` or `IPlateReader` works.

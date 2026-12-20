@@ -33,4 +33,19 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
+// Reads a whole plate at once with a CRNN trained with CTC, such as the Platrix reader for Iranian
+// plates: greyscale input of 1 x 1 x height x width, output of steps x (characters + blank). The
+// labels file is a JSON array with one character per class. The crop is cleaned up the way the model
+// was trained (see plate_enhance.h). Throws std::runtime_error when the model or labels cannot be used.
+class CtcPlateReader final : public IPlateReader {
+public:
+    CtcPlateReader(const std::filesystem::path& modelPath, const std::filesystem::path& labelsPath);
+    ~CtcPlateReader() override;
+    [[nodiscard]] std::optional<PlateReading> read(const Image& plateCrop) override;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
+
 } // namespace vpr
