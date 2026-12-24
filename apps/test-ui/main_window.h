@@ -110,6 +110,8 @@ private:
     std::shared_ptr<vpr::IPlateReader> m_plateReader;    // Latin letters, Armenian plates
     std::shared_ptr<vpr::IPlateReader> m_persianReader;  // Persian letters, Iranian plates
     std::shared_ptr<vpr::PlateReaderSet> m_readerSet;    // both readers, when both countries are chosen
+    bool m_twoLatinReaders = false;
+    bool m_twoPersianReaders = false;
     bool m_demoRun = false;
     QString m_executionProvider;  // where the vehicle model runs, for example "CPU"
     Text m_status;

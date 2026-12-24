@@ -176,6 +176,10 @@
         <translation>Մեքենաներ: %1։ Համարանիշեր: փորձնական մոդելներ։ Պարսկերեն տառերի ընթերցման մոդելը չհաջողվեց բեռնել, ուստի իրանական համարանիշերը չեն կարդացվում: %2</translation>
     </message>
     <message>
+        <source>Vehicles: %1. Plates: trial models, two readers together for Armenia (Latin letters) and two for Iran (Persian letters).</source>
+        <translation>Մեքենաներ: %1։ Համարանիշեր: փորձնական մոդելներ, երկու ընթերցիչ միասին Հայաստանի համար (լատինական տառեր) և երկուսը Իրանի համար (պարսկերեն տառեր)։</translation>
+    </message>
+    <message>
         <source>Vehicles: %1. Plates: trial models, Latin letters for Armenia and Persian letters for Iran.</source>
         <translation>Մեքենաներ: %1։ Համարանիշեր: փորձնական մոդելներ, լատինական տառեր Հայաստանի և պարսկերեն տառեր Իրանի համար։</translation>
     </message>

@@ -48,4 +48,21 @@ private:
     std::unique_ptr<Impl> m_impl;
 };
 
+// Reads an Iranian plate by finding its characters one by one with a YOLOv8 model: input of
+// 1 x 3 x height x width, output of 1 x (4 + classes) x boxes without box filtering. The classes file
+// is a JSON array of names (see plate::parsePersianClassNames). It looks a little beyond the given box,
+// so it sees a character that the box cuts, and returns the wider box.
+// Throws std::runtime_error when the model or its classes cannot be used.
+class PersianCharacterReader final : public IPlateReader {
+public:
+    PersianCharacterReader(const std::filesystem::path& modelPath, const std::filesystem::path& classesPath);
+    ~PersianCharacterReader() override;
+    [[nodiscard]] std::optional<PlateReading> read(const Image& plateCrop) override;
+    [[nodiscard]] PlateView readAt(const Image& surroundings, const RectF& box) override;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> m_impl;
+};
+
 } // namespace vpr

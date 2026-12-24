@@ -7,23 +7,24 @@
 #include <QObject>
 #include <QVector>
 
+#include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <optional>
 
 namespace vpr::qt {
 
-// Runs the pipeline on its own thread. It keeps only the newest frame: when processing is slower
-// than the camera, old frames are dropped instead of building up delay. The tracker predicts by
-// time, so vehicles survive the gaps.
+// Runs the pipeline on its own thread. For a live camera it keeps only the newest frame: when processing
+// is slower than the camera, old frames are dropped instead of building up delay. The tracker predicts
+// by time, so most vehicles survive the gaps, but a fast one can pass unseen. For a source that can wait
+// (a file) it keeps every frame, and asks the source to wait when a few are queued.
 class PipelineWorker final : public QObject {
     Q_OBJECT
 public:
     // Called on the worker thread, because model sessions and database connections belong there.
     using Factory = std::function<PassagePipeline::Dependencies()>;
 
-    PipelineWorker(Factory factory, PlateFormatRegistry formats, PipelineConfig config);
+    PipelineWorker(Factory factory, PlateFormatRegistry formats, PipelineConfig config, bool keepEveryFrame = false);
     ~PipelineWorker() override;
 
     void submit(const Frame& frame);  // thread safe
@@ -40,19 +41,22 @@ signals:
                         const vpr::PassageCounters& counters, qint64 droppedFrames);
     void passage(const vpr::PassageEvent& event);
     void countersChanged(const vpr::PassageCounters& counters);
+    void waitRequested(bool waiting);  // only with keepEveryFrame, see IFrameSource::setWaiting
     void failed(const QString& message);
     void finished();
 
 private:
-    void processLatest();
+    void processNext();
 
     Factory m_factory;
     PlateFormatRegistry m_formats;
     PipelineConfig m_config;
+    bool m_keepEveryFrame = false;
     std::unique_ptr<PassagePipeline> m_pipeline;
 
     std::mutex m_mutex;
-    std::optional<Frame> m_latest;
+    std::deque<Frame> m_waiting;
+    bool m_sourceWaits = false;
     bool m_scheduled = false;
     qint64 m_dropped = 0;
 };

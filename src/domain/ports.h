@@ -23,10 +23,22 @@ public:
     [[nodiscard]] virtual std::vector<Detection> detect(const Image& vehicleCrop) = 0;
 };
 
+// Where the plate is, and what it says.
+struct PlateView {
+    RectF box;
+    std::optional<PlateReading> reading;
+};
+
 class IPlateReader {
 public:
     virtual ~IPlateReader() = default;
     [[nodiscard]] virtual std::optional<PlateReading> read(const Image& plateCrop) = 0;
+    // Reads the plate at `box` of a larger picture. A detected box can cut the first or last character.
+    // A reader that sees the characters outside it returns the corrected box; the others return `box`.
+    [[nodiscard]] virtual PlateView readAt(const Image& surroundings, const RectF& box)
+    {
+        return {box, read(surroundings.crop(box))};
+    }
 };
 
 class ITracker {
@@ -47,6 +59,9 @@ public:
     // onFrame may run on any thread. onFinished runs when a finite source (a file) ends.
     virtual void start(FrameHandler onFrame, ErrorHandler onError, FinishedHandler onFinished) = 0;
     virtual void stop() = 0;
+    // A file can wait while its frames are worked on, so none has to be skipped. A live camera cannot.
+    [[nodiscard]] virtual bool canWait() const { return false; }
+    virtual void setWaiting(bool /*waiting*/) {}
 };
 
 class IPassageSink {

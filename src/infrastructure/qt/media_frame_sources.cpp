@@ -25,6 +25,7 @@ void MediaUrlFrameSource::start(FrameHandler onFrame, ErrorHandler onError, Fini
     stop();
     m_onFrame = std::move(onFrame);
     m_index = 0;
+    m_lastStart = -1;
     m_clock.start();
 
     m_player = new QMediaPlayer(this);
@@ -58,10 +59,24 @@ void MediaUrlFrameSource::stop()
     m_sink = nullptr;
 }
 
+void MediaUrlFrameSource::setWaiting(bool waiting)
+{
+    if (!m_player || !canWait())
+        return;
+    if (waiting && m_player->playbackState() == QMediaPlayer::PlayingState)
+        m_player->pause();
+    else if (!waiting && m_player->playbackState() == QMediaPlayer::PausedState)
+        m_player->play();  // only from pause: after the end this would start the file again
+}
+
 void MediaUrlFrameSource::handleFrame(const QVideoFrame& frame)
 {
     if (!frame.isValid() || !m_onFrame)
         return;
+    // Pausing can show the same frame again.
+    if (canWait() && frame.startTime() >= 0 && frame.startTime() == m_lastStart)
+        return;
+    m_lastStart = frame.startTime();
     const QImage image = frame.toImage();
     if (image.isNull())
         return;

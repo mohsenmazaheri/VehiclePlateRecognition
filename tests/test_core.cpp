@@ -1,3 +1,4 @@
+#include "application/combined_plate_reader.h"
 #include "application/line_crossing.h"
 #include "application/passage_pipeline.h"
 #include "application/plate_reader_set.h"
@@ -110,6 +111,27 @@ std::optional<PlateReading> readWith(std::vector<std::shared_ptr<IPlateReader>> 
 {
     PlateReaderSet set(std::move(readers), defaultPlateFormats(), minCharacter);
     return set.read(blankImage(100, 30));
+}
+
+// Reads the same text everywhere, and widens the box it is given to `widened` when that is set.
+class WideningReader final : public IPlateReader {
+public:
+    std::optional<PlateReading> read(const Image&) override { return PlateReading{"21QA308", 0.9F}; }
+    PlateView readAt(const Image& surroundings, const RectF& box) override
+    {
+        seen = box;
+        surroundingsWidth = surroundings.width;
+        return {widened.w > 0.0 ? widened : box, read(surroundings)};
+    }
+    RectF widened;
+    RectF seen;
+    int surroundingsWidth = 0;
+};
+
+PlateReading perCharacter(const std::u32string& text, std::vector<float> scores)
+{
+    const float lowest = *std::min_element(scores.begin(), scores.end());
+    return {encodeUtf8(text), lowest, std::move(scores)};
 }
 
 // A reading whose characters all score `sure`, except the positions in `unsure`, which score 0.4.
@@ -277,6 +299,26 @@ private slots:
         LineCrossingDetector line({{0.5, 0.5}, {1.0, 0.5}});  // right half only
         QVERIFY(line.update({trackAt(1, 100)}, 1000, 1000).empty());
         QVERIFY(line.update({trackAt(1, 450)}, 1000, 1000).empty());  // x = 150, left of the segment
+    }
+
+    void aVehicleConfirmedPastTheLineIsStillCounted()
+    {
+        // Fast vehicles pass the line before the tracker has seen them often enough to report them.
+        ByteTracker tracker;
+        LineCrossingDetector line({{0.0, 0.5}, {1.0, 0.5}});
+        std::size_t crossings = 0;
+        const double tops[] = {150, 300, 450, 600};  // the bottom passes 500 at the third frame
+        for (int i = 0; i < 4; ++i) {
+            const auto update = tracker.update({{RectF{100, tops[i], 200, 300}, 0.9F}}, i * 67);
+            crossings += line.update(update.active, 1000, 1000).size();
+        }
+        QCOMPARE(crossings, std::size_t{1});
+
+        // One that was first seen past the line did not cross it.
+        ByteTracker other;
+        LineCrossingDetector again({{0.0, 0.5}, {1.0, 0.5}});
+        for (int i = 0; i < 4; ++i)
+            QVERIFY(again.update(other.update({{RectF{100, 300.0 + i * 50, 200, 300}, 0.9F}}, i * 67).active, 1000, 1000).empty());
     }
 
     void movingTheLineDoesNotRepeatAnEvent()
@@ -564,6 +606,20 @@ private slots:
         QCOMPARE(reading->text, encodeUtf8(U"12ج34567"));
     }
 
+    void aCertainForeignPlateIsNotReplacedByAWeakerReading()
+    {
+        // Two Latin readers agree on a foreign plate, and a Persian reader sees an Iranian one in it.
+        const PlateFormatRegistry formats = defaultPlateFormats();
+        const auto persian = answers(encodeUtf8(U"12ب34567").c_str(), 0.9F);
+        const auto two = std::make_shared<CombinedPlateReader>(
+            std::vector<std::shared_ptr<IPlateReader>>{answers("XY123ZW", 1.0F), answers("XY123ZW", 1.0F)}, formats);
+        QCOMPARE(readWith({two, persian}, 0.75F)->text, std::string("XY123ZW"));
+        // One Latin reader alone is not enough, however sure it is.
+        const auto one = std::make_shared<CombinedPlateReader>(
+            std::vector<std::shared_ptr<IPlateReader>>{answers("XY123ZW", 1.0F)}, formats);
+        QCOMPARE(readWith({one, persian}, 0.75F)->text, encodeUtf8(U"12ب34567"));
+    }
+
     void anArmenianPlateReadByTheLatinReaderIsKept()
     {
         // The Persian reader turns Latin letters into something that fits no format.
@@ -753,6 +809,222 @@ private slots:
         set.setMinCharacterConfidence(0.3F);
         // Both readings are now sure and fit, and the more confident one wins.
         QCOMPARE(set.read(blankImage(100, 30))->text, std::string("56CD789"));
+    }
+
+    void aPlateOfAnotherTypeKeepsItsTextWhenOneCharacterIsUnsure()
+    {
+        const PlateFormatRegistry formats = defaultPlateFormats();
+        const std::u32string text = U"12ع34567";  // no private plate has this letter
+        const auto marked = markUnsureCharacter(scored(text, {5}), 0.75F);
+        QVERIFY(marked);
+        QCOMPARE(marked->text, encodeUtf8(U"12ع34?67"));
+        QVERIFY(!markUnsureCharacter(scored(text, {4, 5}), 0.75F));
+        QVERIFY(!markUnsureCharacter(scored(U"12ع", {1}), 0.75F));
+
+        PlateVoter voter(&formats);
+        voter.add(*marked);
+        auto result = voter.result();
+        QVERIFY(result);
+        QVERIFY(!result->valid && !result->partial);
+        QCOMPARE(result->canonical, encodeUtf8(U"12ع34?67"));
+        // Another frame knows the missing character.
+        voter.add(*markUnsureCharacter(scored(text, {0}), 0.75F));
+        result = voter.result();
+        QCOMPARE(result->canonical, encodeUtf8(text));
+        QVERIFY(!result->valid);
+    }
+
+    // Two readers of the same script, joined character by character.
+
+    void eachReaderGivesTheCharactersItIsSurerOf()
+    {
+        const auto joined = combineReadings({perCharacter(U"34AB561", {0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.3F}),
+                                             perCharacter(U"84AB567", {0.2F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.95F})},
+                                            defaultPlateFormats());
+        QVERIFY(joined);
+        QCOMPARE(joined->text, std::string("34AB567"));
+        QCOMPARE(joined->characterConfidences.size(), std::size_t{7});
+        QVERIFY(joined->characterConfidences[1] > 0.98F);  // agreement makes both surer
+        QVERIFY(joined->characterConfidences[0] < 0.9F);   // disagreement makes the winner less sure
+    }
+
+    void equallySureReadersThatDisagreeLeaveTheCharacterUnknown()
+    {
+        const auto joined = combineReadings({scored(U"34AB567", {}, 0.9F), scored(U"34AB561", {}, 0.9F)}, defaultPlateFormats());
+        QVERIFY(joined);
+        const auto sure = keepSureCharacters(*joined, 0.75F, defaultPlateFormats());
+        QVERIFY(sure);
+        QCOMPARE(sure->text, std::string("34AB56?"));
+    }
+
+    void aCharacterOneReaderMissedIsKept()
+    {
+        // The first reader lost the last digit, or one in the middle.
+        for (const std::u32string& cut : {std::u32string(U"12ب3456"), std::u32string(U"12ب3467")}) {
+            const auto joined = combineReadings({scored(cut, {}), scored(U"12ب34567", {}, 0.9F)}, defaultPlateFormats());
+            QVERIFY(joined);
+            QCOMPARE(joined->text, encodeUtf8(U"12ب34567"));
+        }
+    }
+
+    void readingsOfEveryLengthLineUp()
+    {
+        const std::u32string text = U"12ب34567";
+        for (std::size_t from = 0; from < text.size(); ++from) {
+            for (std::size_t count = 1; from + count <= text.size(); ++count) {
+                QVERIFY(combineReadings({scored(text, {}), scored(text.substr(from, count), {})}, defaultPlateFormats()));
+                QVERIFY(combineReadings({scored(text.substr(from, count), {}), scored(text, {})}, defaultPlateFormats()));
+            }
+        }
+    }
+
+    void anExtraWeakCharacterIsLeftOut()
+    {
+        const auto joined = combineReadings({perCharacter(U"I34AB567", {0.4F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F}),
+                                             scored(U"34AB567", {})},
+                                            defaultPlateFormats());
+        QVERIFY(joined);
+        QCOMPARE(joined->text, std::string("34AB567"));
+    }
+
+    void theFormatSettlesALetterReadAsADigit()
+    {
+        const auto joined = combineReadings({perCharacter(U"34AB56B", {0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.7F}),
+                                             perCharacter(U"34AB568", {0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.9F, 0.6F})},
+                                            defaultPlateFormats());
+        QVERIFY(joined);
+        QCOMPARE(joined->text, std::string("34AB568"));
+    }
+
+    void aPlateOfAnotherTypeIsNotBentIntoAFormat()
+    {
+        // Both readers are sure of a letter that private plates do not use.
+        const auto joined = combineReadings({scored(U"12ع34567", {}), scored(U"12ع34567", {}, 0.9F)}, defaultPlateFormats());
+        QVERIFY(joined);
+        QCOMPARE(joined->text, encodeUtf8(U"12ع34567"));
+        QVERIFY(joined->confidence > 0.9F);
+        QVERIFY(!defaultPlateFormats().classify(joined->text));
+    }
+
+    void anotherLetterStaysADoubt()
+    {
+        // One reader sees a private letter, the other one a letter of another plate type.
+        const auto joined = combineReadings({scored(U"12ج34567", {}, 0.8F), scored(U"12ع34567", {}, 0.7F)}, defaultPlateFormats());
+        QVERIFY(joined);
+        const auto sure = keepSureCharacters(*joined, 0.75F, defaultPlateFormats());
+        QVERIFY(sure);
+        QCOMPARE(sure->text, encodeUtf8(U"12?34567"));
+    }
+
+    void readingsWithLittleInCommonAreNotMixed()
+    {
+        const auto joined = combineReadings({scored(U"34AB567", {}), scored(U"98XY1", {}, 0.5F)}, defaultPlateFormats());
+        QVERIFY(joined);
+        QCOMPARE(joined->text, std::string("34AB567"));
+        QVERIFY(!combineReadings({}, defaultPlateFormats()));
+    }
+
+    void theNextReaderGetsTheWiderBox()
+    {
+        auto first = std::make_shared<WideningReader>();
+        first->widened = RectF{10, 5, 80, 20};
+        auto second = std::make_shared<WideningReader>();
+        CombinedPlateReader reader({first, second}, defaultPlateFormats());
+        const PlateView view = reader.readAt(blankImage(100, 30), RectF{20, 5, 60, 20});
+        QCOMPARE(second->seen.w, 80.0);
+        QCOMPARE(view.box.x, 10.0);
+        QCOMPARE(view.reading->text, std::string("21QA308"));
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, CombinedPlateReader({}, defaultPlateFormats()));
+        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, CombinedPlateReader({nullptr}, defaultPlateFormats()));
+    }
+
+    // The plate picture.
+
+    void thePlatePictureShowsTheWidenedPlateWithAMargin()
+    {
+        auto plates = std::make_shared<ScriptedPlates>();
+        plates->boxes = {{RectF{40, 80, 40, 10}, 0.9F}};  // in the frame: x 140 to 180, y 180 to 190
+        auto reader = std::make_shared<WideningReader>();
+        reader->widened = RectF{16, 6, 50, 10};  // the surroundings start at x 124, so this ends at 190
+        auto sink = std::make_shared<CollectingSink>();
+        PipelineConfig config;
+        config.line = CountingLine{{0.0, 0.9}, {1.0, 0.9}};
+        config.readEveryNFrames = 1;
+        auto vehicles = std::make_shared<FixedVehicles>(std::vector<Detection>{{RectF{100, 100, 100, 100}, 0.9F}});
+        PassagePipeline pipeline({vehicles, plates, reader, std::make_shared<PassThroughTracker>(), sink},
+                                 defaultPlateFormats(), config);
+        pipeline.process(Frame{blankImage(1000, 1000, 0), 0});
+        plates->boxes.clear();
+        vehicles->detections = {{RectF{100, 850, 100, 100}, 0.9F}};
+        pipeline.process(Frame{blankImage(1000, 1000, 40), 1});
+        pipeline.flush();
+
+        QCOMPARE(sink->events.size(), std::size_t{1});
+        QCOMPARE(reader->seen.x, 16.0);
+        QCOMPARE(reader->surroundingsWidth, 72);  // 40 wide with 40 percent on each side
+        const Image& picture = sink->events[0].plateImage;
+        QVERIFY(picture.originX < 140);
+        QVERIFY(picture.originX + picture.width > 190);
+    }
+
+    void aPlateCutByThePictureEdgeDoesNotReplaceAWholeOne()
+    {
+        // First a whole small plate, then a larger one that the bottom of the picture cuts. The reader
+        // is sure of what is left of it.
+        class CutReader final : public IPlateReader {
+        public:
+            std::optional<PlateReading> read(const Image&) override { return PlateReading{++reads == 1 ? "34AB567" : "34AB", 0.99F}; }
+            int reads = 0;
+        };
+        auto plates = std::make_shared<ScriptedPlates>();
+        plates->boxes = {{RectF{40, 80, 40, 10}, 0.8F}};
+        auto sink = std::make_shared<CollectingSink>();
+        PipelineConfig config;
+        config.line = CountingLine{{0.0, 0.9}, {1.0, 0.9}};
+        config.readEveryNFrames = 1;
+        auto vehicles = std::make_shared<FixedVehicles>(std::vector<Detection>{{RectF{100, 100, 100, 100}, 0.9F}});
+        PassagePipeline pipeline({vehicles, plates, std::make_shared<CutReader>(), std::make_shared<PassThroughTracker>(), sink},
+                                 defaultPlateFormats(), config);
+        pipeline.process(Frame{blankImage(1000, 1000, 0), 0});
+        vehicles->detections = {{RectF{100, 800, 200, 200}, 0.9F}};
+        plates->boxes = {{RectF{40, 170, 100, 30}, 0.9F}};
+        for (int i = 1; i < 4; ++i)
+            pipeline.process(Frame{blankImage(1000, 1000, i * 40), i});
+        pipeline.flush();
+
+        QCOMPARE(sink->events.size(), std::size_t{1});
+        QCOMPARE(sink->events[0].plateText, std::string("34AB567"));
+        QVERIFY(sink->events[0].plateImage.width < 60);  // the picture of the small, whole plate
+    }
+
+    void aLetterOrTwoIsNotAPlate()
+    {
+        class FixedReader final : public IPlateReader {
+        public:
+            explicit FixedReader(std::string text) : m_text(std::move(text)) {}
+            std::optional<PlateReading> read(const Image&) override { return PlateReading{m_text, 0.99F}; }
+
+        private:
+            std::string m_text;
+        };
+        for (const auto& [text, status] : {std::pair{"34A", PassageStatus::NotVisible}, {"34AB", PassageStatus::UnknownFormat}}) {
+            auto plates = std::make_shared<ScriptedPlates>();
+            plates->boxes = {{RectF{40, 80, 40, 10}, 0.8F}};
+            auto sink = std::make_shared<CollectingSink>();
+            PipelineConfig config;
+            config.line = CountingLine{{0.0, 0.9}, {1.0, 0.9}};
+            config.readEveryNFrames = 1;
+            auto vehicles = std::make_shared<FixedVehicles>(std::vector<Detection>{{RectF{100, 100, 100, 100}, 0.9F}});
+            PassagePipeline pipeline({vehicles, plates, std::make_shared<FixedReader>(text), std::make_shared<PassThroughTracker>(), sink},
+                                     defaultPlateFormats(), config);
+            pipeline.process(Frame{blankImage(1000, 1000, 0), 0});
+            vehicles->detections = {{RectF{100, 780, 200, 200}, 0.9F}};
+            for (int i = 1; i < 4; ++i)
+                pipeline.process(Frame{blankImage(1000, 1000, i * 40), i});
+            pipeline.flush();
+            QCOMPARE(sink->events.size(), std::size_t{1});
+            QVERIFY(sink->events[0].status == status);
+        }
     }
 
     void aSetNeedsReaders()

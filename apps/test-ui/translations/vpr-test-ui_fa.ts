@@ -176,6 +176,10 @@
         <translation>خودروها: %1. پلاک‌ها: مدل‌های آزمایشی. مدل خواندن حروف فارسی بارگذاری نشد، پس پلاک ایران خوانده نمی‌شود: %2</translation>
     </message>
     <message>
+        <source>Vehicles: %1. Plates: trial models, two readers together for Armenia (Latin letters) and two for Iran (Persian letters).</source>
+        <translation>خودروها: %1. پلاک‌ها: مدل‌های آزمایشی، دو پلاک‌خوان با هم برای ارمنستان (حروف لاتین) و دو پلاک‌خوان برای ایران (حروف فارسی).</translation>
+    </message>
+    <message>
         <source>Vehicles: %1. Plates: trial models, Latin letters for Armenia and Persian letters for Iran.</source>
         <translation>خودروها: %1. پلاک‌ها: مدل‌های آزمایشی، حروف لاتین برای ارمنستان و حروف فارسی برای ایران.</translation>
     </message>

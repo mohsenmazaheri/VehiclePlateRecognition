@@ -11,7 +11,7 @@ Build a real product: a cross platform C++ and Qt library that tracks vehicles i
 The architecture, tracker, line crossing, plate voting, storage, camera sources and test application work and pass automated tests on Windows with a synthetic scene. The synthetic detectors return scripted truth.
 - Vehicle detection runs with a pretrained YOLOX-S model on the CPU. GPU use is not connected yet.
 - Plates are found and read with two published trial models. On seven Yerevan videos, 229 vehicles crossed the line and 191 plates were read in a private Armenian format. Accuracy has not been measured, because no labelled test set exists yet. See section 11 of the architecture document.
-- Since 20 December 2026 a second trial reader, from the Platrix project, reads Persian digits and letters. Since the same day the reading threshold is 0.75 instead of 0.9, and characters read surely are kept in their places when others are unsure, so a passage can be partly read. On three Iranian road camera videos, 608 vehicles crossed the line, 309 plates were read in the private Iranian format and 68 partly. Every Yerevan plate read before is read the same way. The licences of the trial models are not settled for commercial use.
+- Since 20 December 2026 a second trial reader, from the Platrix project, reads Persian digits and letters. Since the same day the reading threshold is 0.75 instead of 0.9, and characters read surely are kept in their places when others are unsure, so a passage can be partly read. Since 24 December 2026 two trial readers work together for each script, joined character by character, and a video file waits for the analysis instead of losing frames. On three Iranian road camera videos, 623 vehicles crossed the line, 394 plates were read in the private Iranian format and 27 partly. On the seven Yerevan videos, 242 crossed, 203 were read and 7 partly. The licences of the trial models are not settled for commercial use.
 - The code is public at github.com/mohsenmazaheri/VehiclePlateRecognition since 6 November 2026, without a licence for now.
 
 ## 3. Scope of version 1
@@ -67,7 +67,7 @@ Values marked as proposed were suggested during planning and are the working ass
 | F6 | Track each vehicle with a stable identity | Done, tested with synthetic data |
 | F7 | Adjustable counting line, also while running | Done |
 | F8 | Detect the plate within the vehicle | Works with a trial model on Armenian and Iranian footage. Own model planned |
-| F9 | Read the plate and combine readings across frames | Works with two trial readers, Latin letters for Armenia and Persian letters for Iran. Own models planned |
+| F9 | Read the plate and combine readings across frames | Works with two trial readers for each script, Latin for Armenia and Persian for Iran, joined character by character. Own models planned |
 | F10 | Check the text against the format of each country | Done. Iranian letter list to be confirmed with labelled data |
 | F11 | Output through a C++ callback, JSON file and photos | Done |
 | F12 | Store events in a local database, searchable in the application | Done |

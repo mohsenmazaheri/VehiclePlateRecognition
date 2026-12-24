@@ -14,6 +14,16 @@ namespace vpr::plate {
 
 namespace {
 
+// Class names of the characters of Iranian plates, as published models spell them.
+const std::map<std::string, char32_t, std::less<>> kPersianNames = {
+    {"alef", U'ا'}, {"be", U'ب'}, {"pe", U'پ'}, {"te", U'ت'}, {"se", U'ث'}, {"jim", U'ج'}, {"dal", U'د'},
+    {"ze", U'ز'}, {"sin", U'س'}, {"shin", U'ش'}, {"sad", U'ص'}, {"ta", U'ط'}, {"za", U'ظ'}, {"ein", U'ع'},
+    {"fe", U'ف'}, {"ghaf", U'ق'}, {"kaf", U'ک'}, {"gaf", U'گ'}, {"lam", U'ل'}, {"mim", U'م'}, {"noon", U'ن'},
+    {"vav", U'و'}, {"he", U'ه'}, {"ye", U'ی'}, {"taxi", U'ت'}, {"disabled", U'ژ'}, {"police", U'پ'}};
+
+constexpr float kWideningScore = 0.4F;  // a weaker find must not widen the plate box
+constexpr double kSameSpot = 0.45;  // share of the smaller box that two boxes of one character cover together
+
 constexpr int kPadding = 114;
 constexpr std::size_t kColumns = 7;
 
@@ -131,8 +141,16 @@ ReaderConfig parseReaderConfig(std::string_view yaml)
 
 void prepareReaderInput(const Image& plate, const ReaderConfig& config, std::vector<std::uint8_t>& tensor)
 {
-    tensor.resize(static_cast<std::size_t>(config.inputWidth) * config.inputHeight * 3);
+    const std::size_t pixels = static_cast<std::size_t>(config.inputWidth) * config.inputHeight;
+    tensor.resize(pixels * 3);
     onnx::resizeRgb(plate, config.inputWidth, config.inputHeight, tensor.data());
+    if (config.channels == 1) {
+        for (std::size_t i = 0; i < pixels; ++i) {
+            const std::uint8_t* rgb = tensor.data() + i * 3;
+            tensor[i] = static_cast<std::uint8_t>(0.299F * rgb[0] + 0.587F * rgb[1] + 0.114F * rgb[2] + 0.5F);
+        }
+        tensor.resize(pixels);
+    }
 }
 
 std::optional<PlateReading> decodeText(const float* probabilities, std::size_t values, const ReaderConfig& config)
@@ -244,6 +262,124 @@ std::optional<PlateReading> decodeCtc(const float* logits, std::size_t steps, st
         return std::nullopt;
     const float lowest = *std::min_element(scores.begin(), scores.end());
     return PlateReading{encodeUtf8(text), lowest, std::move(scores)};
+}
+
+std::u32string parsePersianClassNames(std::string_view json)
+{
+    const auto fail = [] { throw std::runtime_error("Plate classes: expected a JSON array of names"); };
+    json = trimmed(json);
+    const auto open = json.find('[');
+    const auto close = json.rfind(']');
+    if (open == std::string_view::npos || close == std::string_view::npos || close < open)
+        fail();
+    std::u32string classes;
+    int digits = 0;
+    std::size_t at = open + 1;
+    while (true) {
+        const auto first = json.find('"', at);
+        if (first == std::string_view::npos || first > close)
+            break;
+        const auto last = json.find('"', first + 1);
+        if (last == std::string_view::npos)
+            fail();
+        const std::string_view name = json.substr(first + 1, last - first - 1);
+        at = last + 1;
+        if (name.size() == 1 && name[0] >= '0' && name[0] <= '9') {
+            classes.push_back(static_cast<char32_t>(name[0]));
+            ++digits;
+        } else {
+            const auto it = kPersianNames.find(name);
+            classes.push_back(it == kPersianNames.end() ? U'\0' : it->second);
+        }
+    }
+    if (digits != 10)
+        fail();
+    return classes;
+}
+
+std::vector<FoundCharacter> decodeCharacters(const float* output, std::size_t rows, std::size_t count,
+                                             std::u32string_view classes, const Letterbox& letterbox,
+                                             float scoreThreshold)
+{
+    if (rows != classes.size() + 4)
+        throw std::runtime_error("Character model output does not match its class names");
+
+    std::vector<FoundCharacter> found;
+    for (std::size_t i = 0; i < count; ++i) {
+        std::size_t best = 0;
+        float score = -1.0F;
+        for (std::size_t c = 0; c < classes.size(); ++c) {
+            const float value = output[(4 + c) * count + i];
+            if (classes[c] != 0 && value > score) {
+                score = value;
+                best = c;
+            }
+        }
+        if (score < scoreThreshold)
+            continue;
+        const double w = output[2 * count + i] / letterbox.scale;
+        const double h = output[3 * count + i] / letterbox.scale;
+        const double x = (output[i] - letterbox.padX) / letterbox.scale - w / 2.0;
+        const double y = (output[count + i] - letterbox.padY) / letterbox.scale - h / 2.0;
+        found.push_back({classes[best], score, RectF{x, y, w, h}});
+    }
+    std::sort(found.begin(), found.end(),
+              [](const FoundCharacter& a, const FoundCharacter& b) { return a.confidence > b.confidence; });
+
+    std::vector<FoundCharacter> kept;
+    for (const FoundCharacter& candidate : found) {
+        const bool taken = std::any_of(kept.begin(), kept.end(), [&candidate](const FoundCharacter& other) {
+            const RectF& a = candidate.box;
+            const RectF& b = other.box;
+            const double w = std::min(a.x + a.w, b.x + b.w) - std::max(a.x, b.x);
+            const double h = std::min(a.y + a.h, b.y + b.h) - std::max(a.y, b.y);
+            return w > 0.0 && h > 0.0 && w * h > kSameSpot * std::min(a.area(), b.area());
+        });
+        if (!taken)
+            kept.push_back(candidate);
+    }
+    std::sort(kept.begin(), kept.end(),
+              [](const FoundCharacter& a, const FoundCharacter& b) { return a.box.centre().x < b.box.centre().x; });
+    return kept;
+}
+
+std::vector<FoundCharacter> inPlateRow(std::vector<FoundCharacter> characters, const RectF& plateBox)
+{
+    // A plate can be cut at its ends, so a character may stand outside the box, but not far from it.
+    const double reach = plateBox.h * 1.2;
+    std::erase_if(characters, [&](const FoundCharacter& c) {
+        const PointF centre = c.box.centre();
+        return centre.y < plateBox.y || centre.y > plateBox.y + plateBox.h || centre.x < plateBox.x - reach
+               || centre.x > plateBox.x + plateBox.w + reach || c.box.h > plateBox.h * 1.4 || c.box.h < plateBox.h * 0.2;
+    });
+    return characters;
+}
+
+RectF aroundCharacters(const std::vector<FoundCharacter>& characters, const RectF& plateBox)
+{
+    double left = plateBox.x;
+    double right = plateBox.x + plateBox.w;
+    for (const FoundCharacter& c : characters) {
+        if (c.confidence < kWideningScore)
+            continue;
+        const double space = c.box.w * 0.3;
+        left = std::min(left, c.box.x - space);
+        right = std::max(right, c.box.x + c.box.w + space);
+    }
+    return {left, plateBox.y, right - left, plateBox.h};
+}
+
+float characterConfidence(float detectionScore)
+{
+    // Straight lines between points (score, share of right characters).
+    constexpr std::pair<float, float> kPoints[] = {{0.0F, 0.0F}, {0.25F, 0.40F}, {0.45F, 0.75F}, {0.60F, 0.93F}, {0.75F, 0.98F}, {1.0F, 0.99F}};
+    for (std::size_t i = 1; i < std::size(kPoints); ++i) {
+        const auto [x0, y0] = kPoints[i - 1];
+        const auto [x1, y1] = kPoints[i];
+        if (detectionScore <= x1)
+            return y0 + (std::max(detectionScore, x0) - x0) / (x1 - x0) * (y1 - y0);
+    }
+    return kPoints[std::size(kPoints) - 1].second;
 }
 
 } // namespace vpr::plate

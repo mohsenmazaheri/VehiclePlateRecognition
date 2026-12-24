@@ -75,14 +75,19 @@ bool PatternPlateFormat::fits(std::u32string_view canonical, bool allowUnknown) 
         const char32_t c = canonical[i];
         if (allowUnknown && c == kUnknownCharacter)
             continue;
-        if (m_pattern[i] == 'D') {
-            if (c < U'0' || c > U'9')
-                return false;
-        } else if (m_letters.find(c) == std::u32string::npos) {
+        if (!accepts(i, c))
             return false;
-        }
     }
     return true;
+}
+
+bool PatternPlateFormat::accepts(std::size_t position, char32_t character) const
+{
+    if (position >= m_pattern.size())
+        return false;
+    if (m_pattern[position] == 'D')
+        return character >= U'0' && character <= U'9';
+    return m_letters.find(character) != std::u32string::npos;
 }
 
 std::string PatternPlateFormat::display(std::u32string_view canonical) const

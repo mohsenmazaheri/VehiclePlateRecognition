@@ -164,6 +164,57 @@ private slots:
         for (const StoredPassage& row : rows)
             QVERIFY2(QFile::exists(QString::fromStdString(row.vehicleImagePath)), row.vehicleImagePath.c_str());
     }
+
+    void aSourceThatWaitsLosesNoFrame()
+    {
+        // Frames come faster than they are processed. With a source that can wait the worker keeps every
+        // one of them and asks for a pause; for a live camera it keeps the newest and drops the rest.
+        class SlowVehicles final : public IVehicleDetector {
+        public:
+            std::vector<Detection> detect(const Image&) override
+            {
+                QThread::msleep(5);
+                return {};
+            }
+        };
+        const auto scene = sim::SyntheticScene::demo(480, 270);
+        QTemporaryDir dir;
+        const QString dbPath = dir.filePath("p.db");
+        const QString evidence = dir.filePath("evidence");
+        for (const bool canWait : {true, false}) {
+            qt::PipelineWorker worker(
+                [=]() -> PassagePipeline::Dependencies {
+                    return {std::make_shared<SlowVehicles>(), std::make_shared<sim::SimPlateDetector>(scene),
+                            std::make_shared<sim::SimPlateReader>(scene), std::make_shared<ByteTracker>(),
+                            std::make_shared<qt::SqlitePassageRepository>(dbPath, evidence)};
+                },
+                defaultPlateFormats(), PipelineConfig{}, canWait);
+            QThread thread;
+            worker.moveToThread(&thread);
+            thread.start();
+            QMetaObject::invokeMethod(&worker, &qt::PipelineWorker::initialize, Qt::BlockingQueuedConnection);
+            QSignalSpy frames(&worker, &qt::PipelineWorker::frameProcessed);
+            QSignalSpy waits(&worker, &qt::PipelineWorker::waitRequested);
+            QSignalSpy done(&worker, &qt::PipelineWorker::finished);
+            constexpr int kFrames = 30;
+            for (int i = 0; i < kFrames; ++i)
+                worker.submit(Frame{blankImage(64, 48, i * 40), i});
+            QMetaObject::invokeMethod(&worker, &qt::PipelineWorker::finish, Qt::QueuedConnection);
+            QVERIFY(done.wait(20000));
+            QMetaObject::invokeMethod(&worker, &qt::PipelineWorker::shutdown, Qt::BlockingQueuedConnection);
+            thread.quit();
+            thread.wait();
+            if (canWait) {
+                QCOMPARE(frames.count(), kFrames);
+                QCOMPARE(waits.count(), 2);  // wait, then go on
+                QCOMPARE(waits.at(0).at(0).toBool(), true);
+                QCOMPARE(waits.at(1).at(0).toBool(), false);
+            } else {
+                QVERIFY(frames.count() < kFrames);
+                QCOMPARE(waits.count(), 0);
+            }
+        }
+    }
 };
 
 QTEST_MAIN(TestQtAdapters)

@@ -33,12 +33,13 @@ struct ReaderConfig {
     int plateSlots = 0;
     int inputWidth = 0;
     int inputHeight = 0;
+    int channels = 3;  // 3 for RGB, 1 for greyscale: taken from the model, not from the config
 };
 
 // Reads the plate config published with a reader model. Throws std::runtime_error if a value is missing.
 [[nodiscard]] ReaderConfig parseReaderConfig(std::string_view yaml);
 
-// Fills `tensor` with height x width x 3 bytes, RGB. The plate is stretched to the input size.
+// Fills `tensor` with height x width x channels bytes, RGB or greyscale. The plate is stretched to the input size.
 void prepareReaderInput(const Image& plate, const ReaderConfig& config, std::vector<std::uint8_t>& tensor);
 
 // `probabilities` holds slots x alphabet floats. Trailing padding is removed. The confidence is the
@@ -55,5 +56,36 @@ void prepareReaderInput(const Image& plate, const ReaderConfig& config, std::vec
 // lowest probability of a kept character, as in decodeText.
 [[nodiscard]] std::optional<PlateReading> decodeCtc(const float* logits, std::size_t steps, std::size_t classes,
                                                     std::u32string_view labels);
+
+// One character found on its own, with its place in the image the model was given.
+struct FoundCharacter {
+    char32_t character = 0;
+    float confidence = 0.0F;
+    RectF box;
+};
+
+// Reads the class names of a model that finds the characters of an Iranian plate one by one: a JSON
+// array of names such as "3", "be" or "sin". Classes that are not a character of the plate, such as
+// "plate", become 0. Throws std::runtime_error if it is not such an array or holds no digits.
+[[nodiscard]] std::u32string parsePersianClassNames(std::string_view json);
+
+// `output` holds (4 + classes) x count floats: centre x, centre y, width and height in model input
+// pixels, then one score per class. Keeps the best class of each box and drops weaker boxes on the same
+// spot. The characters come back from left to right, in image coordinates.
+[[nodiscard]] std::vector<FoundCharacter> decodeCharacters(const float* output, std::size_t rows, std::size_t count,
+                                                           std::u32string_view classes, const Letterbox& letterbox,
+                                                           float scoreThreshold);
+
+// Keeps the characters that stand in one row with `plateBox`: other text near the plate, such as a
+// sticker, is left out.
+[[nodiscard]] std::vector<FoundCharacter> inPlateRow(std::vector<FoundCharacter> characters, const RectF& plateBox);
+
+// `plateBox` made wide enough for the characters that a tight or shifted box cuts.
+[[nodiscard]] RectF aroundCharacters(const std::vector<FoundCharacter>& characters, const RectF& plateBox);
+
+// Turns the score of a character finder into the chance that the character is right. Such a score also
+// measures how well the box fits and stays near 0.75 for a perfect character, so it cannot be compared
+// with the confidence of the other readers as it is.
+[[nodiscard]] float characterConfidence(float detectionScore);
 
 } // namespace vpr::plate

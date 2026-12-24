@@ -10,18 +10,19 @@ Target plates: standard private plates of Armenia and Iran.
 
 **Status: early development.** The architecture, tracking, line crossing, plate voting, storage and test UI work and are tested.
 Vehicles are detected with a pretrained YOLOX-S model, and plates are found and read with published **trial** models, all on the CPU:
-one reader for Latin letters (Armenia) and one for Persian digits and letters (Iran). With both countries chosen, the reading that
-fits a plate format is kept. Characters read surely stay in their places when others are unsure, and the passage is then shown
-as partly read, for example `34 ?B 567`. On seven phone videos from Yerevan, with Armenia chosen, 241 vehicles crossed the line,
-197 plates were read in a private Armenian format and 7 partly. On three Iranian road camera videos, 608 vehicles crossed, 309
-plates were read in the private Iranian format and 68 partly.
+two readers for Latin letters (Armenia) and two for Persian digits and letters (Iran). The two readers of a script are joined
+character by character: where they agree the character counts as surer, where they disagree the surer one wins or the place
+stays unknown. With both countries chosen, the reading that fits a plate format is kept. Characters read surely stay in their places when others are unsure, and the passage is then shown
+as partly read, for example `34 ?B 567`. On seven phone videos from Yerevan, with Armenia chosen, 242 vehicles crossed the line,
+203 plates were read in a private Armenian format and 7 partly. On three Iranian road camera videos, 623 vehicles crossed, 394
+plates were read in the private Iranian format and 27 partly.
 **Accuracy has not been measured yet**, because no labelled test set exists, and the trial models are not cleared for commercial
 use (see Third party licences).
 
 ## Build
 
-Requires CMake 3.21+, a C++20 compiler and Qt 6.5+ with Multimedia. Real detection also needs ONNX Runtime, the YOLOX-S vehicle model and three trial plate models:
-`scripts/fetch-dependencies.sh` downloads about 145 MB into `third_party/` and `models/` and checks the checksums. Run it in bash
+Requires CMake 3.21+, a C++20 compiler and Qt 6.5+ with Multimedia. Real detection also needs ONNX Runtime, the YOLOX-S vehicle model and five trial plate models:
+`scripts/fetch-dependencies.sh` downloads about 165 MB into `third_party/` and `models/` and checks the checksums. Run it in bash
 (Git Bash on Windows) before configuring. Without them the project still builds, and real video shows no detections.
 
 ```bash
@@ -39,6 +40,8 @@ The plate list in the toolbar sets which countries are accepted: Armenia, Iran, 
 The reading threshold next to it (0.75 by default) sets how sure each character must be. Characters below it show as `?` in
 their places. A lower value reads more of dirty plates but makes more mistakes. A change applies at once, also while a video
 runs, and is kept for the next start.
+A video file waits for the analysis, so no frame is skipped and a slow computer plays it slower than real time. A live camera
+cannot wait: frames are dropped when the computer is busy, and the counter below the table shows how many.
 When a vehicle crosses the line, its plate text, plate photo and vehicle photo show at once and a row is added to the table.
 The table lists the passages of the current run; type in the search box to find stored passages of earlier runs.
 The window is in English, Persian and Armenian: choose the language at the right end of the toolbar, also while a video runs.
@@ -53,7 +56,7 @@ They are personal data and stay out of git.
 | Folder | Layer | May depend on |
 |---|---|---|
 | `src/domain` | Types, ports, plate formats | Standard library only |
-| `src/application` | Use case: `PassagePipeline`, line crossing, plate voting | Domain |
+| `src/application` | Use case: `PassagePipeline`, line crossing, plate voting, joining readers | Domain |
 | `src/infrastructure/tracking` | ByteTrack style tracker | Domain |
 | `src/infrastructure/onnx` | Vehicle detector, plate detector and plate reader on ONNX Runtime | Domain, ONNX Runtime |
 | `src/infrastructure/qt` | Frame sources, JSON and photo output, SQLite, worker thread | Application, Qt |
@@ -87,7 +90,9 @@ The test tool deletes stored passages and their photos after 30 days.
 | YOLOX and its YOLOX-S model | Apache-2.0 | Downloaded, not in this repository |
 | Plate detector `yolo-v9-t-640-license-plates-end2end`, from ankandrew/open-image-models | Project code MIT. The model comes from YOLOv9, whose original repository is GPL-3.0 | Trial only, downloaded, not in this repository |
 | Plate reader `cct_s_v2_global`, from ankandrew/fast-plate-ocr | Project code MIT. A third party model card states the training data is CC-BY-NC-ND-4.0, not confirmed at the source | Trial only, downloaded, not in this repository |
+| Second Latin reader `cct_s_v1_global`, from ankandrew/fast-plate-ocr | Project code MIT. Training data as above, not confirmed | Trial only, downloaded, not in this repository |
 | Iranian plate reader `ocr_crnn`, from the Platrix project (AliAkrami1375/Platrix, Dibachain/Platrix) | Code and models MIT. Its training scripts build plates from the Iranis character dataset, whose licence is not confirmed | Trial only, downloaded, not in this repository |
+| Second Iranian reader `iran_lpr_yolov8_640`, from shahriarhd/iranian-car-plate-recognition-yolov8 | Its page says MIT, but the model file itself declares AGPL-3.0 (Ultralytics). Treat it as AGPL-3.0 | Trial only, downloaded, not in this repository |
 
 The plate models are for trials. Their licences have not been settled for commercial use, so they must be replaced by
 our own models before any customer pilot. The code does not depend on them: any model behind `IPlateDetector` or `IPlateReader` works.

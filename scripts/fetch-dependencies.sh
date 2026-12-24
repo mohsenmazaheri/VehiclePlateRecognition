@@ -68,6 +68,11 @@ fetch "$ocr/cct_s_v2_global.onnx" "$root/models/cct_s_v2_global.onnx" \
       "384bbbd2cea3ef54761d3df70822ef3a349ee1a112aeafddbe0e3ba06bc6e47b"
 fetch "$ocr/cct_s_v2_global_plate_config.yaml" "$root/models/cct_s_v2_global_plate_config.yaml" \
       "0335c74a305173bb6f393efed0fde03cadeaa0b649ed8e19f431016d8232d0a6"
+# Second Latin reader, an older model of the same project. The two are combined character by character.
+fetch "$ocr/cct_s_v1_global.onnx" "$root/models/cct_s_v1_global.onnx" \
+      "5c95b3231fff415b05cb48a3a39fab7c009364c2ee441bef092e0162ab75ea74"
+fetch "$ocr/cct_s_v1_global_plate_config.yaml" "$root/models/cct_s_v1_global_plate_config.yaml" \
+      "8ade332ef026520a3360a7c154cc10be664bee25482f3997bce34a7007b4786e"
 fetch "https://github.com/ankandrew/open-image-models/releases/download/assets/yolo-v9-t-640-license-plates-end2end.onnx" \
       "$root/models/yolo-v9-t-640-license-plates-end2end.onnx" ""
 
@@ -78,5 +83,14 @@ fetch "$platrix/ocr_crnn.onnx" "$root/models/platrix_ocr_crnn.onnx" \
       "45f8c45f29eb1ee91f6274cb8d9c328da1a2050ea7d8596bae61f4a6b9f9fb1e"
 fetch "$platrix/ocr_crnn.labels.json" "$root/models/platrix_ocr_crnn.labels.json" \
       "65a5b7dcb24234c6ea02cc93d58e8d9ef8e469f670f25f44d6b9cc8b2e2670bc"
+
+# Second reader for Iranian plates: a YOLOv8 model that finds the characters one by one. Its page says
+# MIT, but the file itself declares AGPL-3.0 (Ultralytics), so it is for trials only. Pinned to one
+# revision of https://huggingface.co/shahriarhd/iranian-car-plate-recognition-yolov8.
+finder="https://huggingface.co/shahriarhd/iranian-car-plate-recognition-yolov8/resolve/c9b650edd82507cc7ca2984971858ff1666b9dcc"
+fetch "$finder/iran_lpr_yolov8_640.onnx" "$root/models/iran_lpr_yolov8_640.onnx" \
+      "548116b7b15a22574fba3598018b9547dd20af95bfb0a622d1843d462a3ba6bd"
+fetch "$finder/classes.json" "$root/models/iran_lpr_yolov8.classes.json" \
+      "04426fe5c40458e47f15da89e0e53c13cef15188366e692241205c00f824ad54"
 
 echo "ONNX Runtime: $ort_dir"

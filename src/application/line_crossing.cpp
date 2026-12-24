@@ -28,13 +28,20 @@ std::vector<LineCrossing> LineCrossingDetector::update(const std::vector<Track>&
     if (lengthSquared <= 0.0)
         return crossings;
 
+    const auto sideOf = [&](const PointF& p) {
+        const double cross = dx * (p.y - ay) - dy * (p.x - ax);
+        return cross > 0.0 ? 1 : (cross < 0.0 ? -1 : 0);
+    };
+
     for (const Track& track : tracks) {
         const PointF p = track.box.bottomCentre();
-        const double cross = dx * (p.y - ay) - dy * (p.x - ax);
-        const int side = cross > 0.0 ? 1 : (cross < 0.0 ? -1 : 0);
+        const int side = sideOf(p);
         const double along = ((p.x - ax) * dx + (p.y - ay) * dy) / lengthSquared;
 
-        State& state = m_states[track.id];
+        const auto [entry, isNew] = m_states.try_emplace(track.id);
+        State& state = entry->second;
+        if (isNew && track.start)
+            state.side = sideOf(*track.start);
         if (side == 0)
             continue;
         if (state.side != 0 && side != state.side && !state.crossed && along >= 0.0 && along <= 1.0) {

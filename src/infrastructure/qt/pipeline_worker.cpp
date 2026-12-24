@@ -3,10 +3,16 @@
 #include "qt_image.h"
 
 #include <exception>
+#include <optional>
 
 namespace vpr::qt {
 
 namespace {
+
+// A waiting frame of a road camera takes about 7 MB, so the queue is short. The player still delivers a
+// frame or two after it is asked to wait, and those are kept as well.
+constexpr std::size_t kFullQueue = 4;
+constexpr std::size_t kLowQueue = 1;
 
 // Forwards to the configured sink and notifies the UI.
 class TeeSink final : public IPassageSink {
@@ -26,8 +32,8 @@ private:
 
 } // namespace
 
-PipelineWorker::PipelineWorker(Factory factory, PlateFormatRegistry formats, PipelineConfig config)
-    : m_factory(std::move(factory)), m_formats(std::move(formats)), m_config(config)
+PipelineWorker::PipelineWorker(Factory factory, PlateFormatRegistry formats, PipelineConfig config, bool keepEveryFrame)
+    : m_factory(std::move(factory)), m_formats(std::move(formats)), m_config(config), m_keepEveryFrame(keepEveryFrame)
 {
     qRegisterMetaType<vpr::Track>();
     qRegisterMetaType<QVector<vpr::Track>>();
@@ -46,26 +52,48 @@ void PipelineWorker::initialize()
 
 void PipelineWorker::submit(const Frame& frame)
 {
-    std::lock_guard lock(m_mutex);
-    if (m_latest)
-        ++m_dropped;
-    m_latest = frame;
-    if (!m_scheduled) {
-        m_scheduled = true;
-        QMetaObject::invokeMethod(this, &PipelineWorker::processLatest, Qt::QueuedConnection);
+    bool ask = false;
+    {
+        std::lock_guard lock(m_mutex);
+        if (!m_keepEveryFrame && !m_waiting.empty()) {
+            m_waiting.clear();
+            ++m_dropped;
+        }
+        m_waiting.push_back(frame);
+        if (m_keepEveryFrame && !m_sourceWaits && m_waiting.size() >= kFullQueue)
+            ask = m_sourceWaits = true;
+        if (!m_scheduled) {
+            m_scheduled = true;
+            QMetaObject::invokeMethod(this, &PipelineWorker::processNext, Qt::QueuedConnection);
+        }
     }
+    if (ask)
+        emit waitRequested(true);
 }
 
-void PipelineWorker::processLatest()
+void PipelineWorker::processNext()
 {
     std::optional<Frame> frame;
     qint64 dropped = 0;
+    bool resume = false;
     {
         std::lock_guard lock(m_mutex);
-        frame.swap(m_latest);
-        m_scheduled = false;
+        if (!m_waiting.empty()) {
+            frame = std::move(m_waiting.front());
+            m_waiting.pop_front();
+        }
+        // One frame per event, so that a line or threshold change gets its turn in between.
+        m_scheduled = !m_waiting.empty();
+        if (m_scheduled)
+            QMetaObject::invokeMethod(this, &PipelineWorker::processNext, Qt::QueuedConnection);
+        if (m_sourceWaits && m_waiting.size() <= kLowQueue) {
+            m_sourceWaits = false;
+            resume = true;
+        }
         dropped = m_dropped;
     }
+    if (resume)
+        emit waitRequested(false);
     if (!frame || !m_pipeline)
         return;
 
@@ -97,7 +125,14 @@ void PipelineWorker::setMinReadingConfidence(double confidence)
 
 void PipelineWorker::finish()
 {
-    processLatest();
+    for (;;) {
+        {
+            std::lock_guard lock(m_mutex);
+            if (m_waiting.empty())
+                break;
+        }
+        processNext();
+    }
     if (m_pipeline) {
         m_pipeline->flush();
         emit countersChanged(m_pipeline->counters());

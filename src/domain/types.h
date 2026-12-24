@@ -3,6 +3,7 @@
 #include "image.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,6 +24,9 @@ struct Track {
     int id = 0;
     RectF box;
     float confidence = 0.0F;
+    // Bottom centre of the very first box. A track is reported only after a few detections, and a fast
+    // vehicle can pass the line before that, so the crossing is measured from here.
+    std::optional<PointF> start = std::nullopt;
 };
 
 struct TrackUpdate {

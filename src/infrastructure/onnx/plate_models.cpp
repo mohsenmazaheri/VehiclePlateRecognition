@@ -4,6 +4,9 @@
 #include "plate_core.h"
 #include "plate_enhance.h"
 
+#include "domain/plate_format.h"
+
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <sstream>
@@ -15,6 +18,20 @@ namespace vpr {
 namespace {
 
 constexpr int kDefaultInputSize = 640;
+// How far beyond the plate box the character reader looks, as a share of the box size.
+constexpr double kSideLook = 0.15;
+constexpr double kHeightLook = 0.2;
+constexpr float kCharacterScore = 0.25F;
+
+std::string textOf(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+    if (!file)
+        throw std::runtime_error("File not found: " + path.string());
+    std::ostringstream text;
+    text << file.rdbuf();
+    return text.str();
+}
 
 std::string outputNameOf(Ort::Session& session, std::size_t output)
 {
@@ -116,10 +133,11 @@ SlotPlateReader::SlotPlateReader(const std::filesystem::path& modelPath, const s
     const Ort::TypeInfo typeInfo = d.session.GetInputTypeInfo(0);
     const auto info = typeInfo.GetTensorTypeAndShapeInfo();
     const auto shape = info.GetShape();
-    if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8 || shape.size() != 4 || shape[3] != 3
-        || shape[1] != d.config.inputHeight || shape[2] != d.config.inputWidth) {
+    if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_UINT8 || shape.size() != 4
+        || (shape[3] != 3 && shape[3] != 1) || shape[1] != d.config.inputHeight || shape[2] != d.config.inputWidth) {
         throw std::runtime_error("Plate reader: the model input does not match its config");
     }
+    d.config.channels = static_cast<int>(shape[3]);
 }
 
 SlotPlateReader::~SlotPlateReader() = default;
@@ -132,7 +150,7 @@ std::optional<PlateReading> SlotPlateReader::read(const Image& plateCrop)
     Impl& d = *m_impl;
     plate::prepareReaderInput(plateCrop, d.config, d.tensor);
 
-    const std::array<std::int64_t, 4> shape{1, d.config.inputHeight, d.config.inputWidth, 3};
+    const std::array<std::int64_t, 4> shape{1, d.config.inputHeight, d.config.inputWidth, d.config.channels};
     const auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
     const Ort::Value input = Ort::Value::CreateTensor<std::uint8_t>(memory, d.tensor.data(), d.tensor.size(),
                                                                     shape.data(), shape.size());
@@ -206,6 +224,88 @@ std::optional<PlateReading> CtcPlateReader::read(const Image& plateCrop)
         throw std::runtime_error("Plate reader output is not batch x steps x classes");
     return plate::decodeCtc(outputs[0].GetTensorData<float>(), static_cast<std::size_t>(outputShape[1]),
                             static_cast<std::size_t>(outputShape[2]), d.labels);
+}
+
+struct PersianCharacterReader::Impl {
+    Ort::Session session{nullptr};
+    std::string inputName;
+    std::string outputName;
+    std::u32string classes;
+    int inputWidth = kDefaultInputSize;
+    int inputHeight = kDefaultInputSize;
+    std::vector<float> tensor;
+};
+
+PersianCharacterReader::PersianCharacterReader(const std::filesystem::path& modelPath,
+                                               const std::filesystem::path& classesPath)
+    : m_impl(std::make_unique<Impl>())
+{
+    Impl& d = *m_impl;
+    d.classes = plate::parsePersianClassNames(textOf(classesPath));
+    d.session = onnx::openSession(modelPath);
+    d.inputName = inputNameOf(d.session);
+    d.outputName = outputNameOf(d.session, 0);
+
+    const Ort::TypeInfo typeInfo = d.session.GetInputTypeInfo(0);
+    const auto info = typeInfo.GetTensorTypeAndShapeInfo();
+    const auto shape = info.GetShape();
+    if (info.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT || shape.size() != 4 || shape[1] != 3)
+        throw std::runtime_error("Character reader: expected an input of 1 x 3 x height x width");
+    if (shape[2] > 0)
+        d.inputHeight = static_cast<int>(shape[2]);
+    if (shape[3] > 0)
+        d.inputWidth = static_cast<int>(shape[3]);
+}
+
+PersianCharacterReader::~PersianCharacterReader() = default;
+
+std::optional<PlateReading> PersianCharacterReader::read(const Image& plateCrop)
+{
+    return readAt(plateCrop, wholeOf(plateCrop)).reading;
+}
+
+PlateView PersianCharacterReader::readAt(const Image& surroundings, const RectF& box)
+{
+    const Image image = surroundings.crop(RectF{box.x - box.w * kSideLook, box.y - box.h * kHeightLook,
+                                                box.w * (1.0 + 2.0 * kSideLook), box.h * (1.0 + 2.0 * kHeightLook)});
+    if (image.empty())
+        return {box, std::nullopt};
+
+    Impl& d = *m_impl;
+    const plate::Letterbox letterbox = plate::prepareDetectorInput(image, d.inputWidth, d.inputHeight, d.tensor);
+    const std::array<std::int64_t, 4> shape{1, 3, d.inputHeight, d.inputWidth};
+    const auto memory = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
+    const Ort::Value input = Ort::Value::CreateTensor<float>(memory, d.tensor.data(), d.tensor.size(),
+                                                             shape.data(), shape.size());
+    const char* inputNames[] = {d.inputName.c_str()};
+    const char* outputNames[] = {d.outputName.c_str()};
+    const auto outputs = d.session.Run(Ort::RunOptions{nullptr}, inputNames, &input, 1, outputNames, 1);
+
+    const auto outputShape = outputs[0].GetTensorTypeAndShapeInfo().GetShape();
+    if (outputShape.size() != 3 || outputShape[0] != 1)
+        throw std::runtime_error("Character reader output is not batch x values x boxes");
+    auto found = plate::decodeCharacters(outputs[0].GetTensorData<float>(), static_cast<std::size_t>(outputShape[1]),
+                                         static_cast<std::size_t>(outputShape[2]), d.classes, letterbox, kCharacterScore);
+    const double offsetX = image.originX - surroundings.originX;
+    const double offsetY = image.originY - surroundings.originY;
+    for (plate::FoundCharacter& c : found) {
+        c.box.x += offsetX;
+        c.box.y += offsetY;
+    }
+    found = plate::inPlateRow(std::move(found), box);
+    if (found.empty())
+        return {box, std::nullopt};
+
+    PlateReading reading;
+    reading.confidence = 1.0F;
+    std::u32string text;
+    for (const plate::FoundCharacter& c : found) {
+        text.push_back(c.character);
+        reading.characterConfidences.push_back(plate::characterConfidence(c.confidence));
+        reading.confidence = std::min(reading.confidence, reading.characterConfidences.back());
+    }
+    reading.text = encodeUtf8(text);
+    return {plate::aroundCharacters(found, box), std::move(reading)};
 }
 
 } // namespace vpr

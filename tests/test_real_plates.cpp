@@ -28,6 +28,11 @@ const QString kConfigFile = QStringLiteral("/cct_s_v2_global_plate_config.yaml")
 const QString kPersianReaderFile = QStringLiteral("/platrix_ocr_crnn.onnx");
 const QString kPersianLabelsFile = QStringLiteral("/platrix_ocr_crnn.labels.json");
 
+const QString kSecondReaderFile = QStringLiteral("/cct_s_v1_global.onnx");
+const QString kSecondConfigFile = QStringLiteral("/cct_s_v1_global_plate_config.yaml");
+const QString kFinderFile = QStringLiteral("/iran_lpr_yolov8_640.onnx");
+const QString kFinderClassesFile = QStringLiteral("/iran_lpr_yolov8.classes.json");
+
 } // namespace
 
 class TestRealPlates : public QObject {
@@ -82,8 +87,26 @@ private slots:
         }
     }
 
+    void theSecondReadersGiveAnAnswerWithoutFailing()
+    {
+        if (!QFile::exists(kModels + kSecondReaderFile) || !QFile::exists(kModels + kFinderFile))
+            QSKIP("Second plate readers not downloaded, run scripts/fetch-dependencies.sh");
+        SlotPlateReader latin((kModels + kSecondReaderFile).toStdWString(), (kModels + kSecondConfigFile).toStdWString());
+        PersianCharacterReader persian((kModels + kFinderFile).toStdWString(), (kModels + kFinderClassesFile).toStdWString());
+        QImage grey(300, 120, QImage::Format_RGB888);
+        grey.fill(Qt::gray);
+        const Image picture = qt::toDomainImage(grey, 0);
+        const RectF box{60, 40, 180, 40};
+        (void)latin.readAt(picture, box);
+        const PlateView view = persian.readAt(picture, box);
+        QVERIFY(!view.reading);  // no character in an empty picture
+        QCOMPARE(view.box.w, box.w);
+        QVERIFY(!persian.read(Image{}));
+    }
+
     void missingFilesAreReported()
     {
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, PersianCharacterReader(L"does-not-exist.onnx", L"does-not-exist.json"));
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, YoloV9PlateDetector(L"does-not-exist.onnx"));
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, SlotPlateReader(L"does-not-exist.onnx", L"does-not-exist.yaml"));
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, CtcPlateReader(L"does-not-exist.onnx", L"does-not-exist.json"));

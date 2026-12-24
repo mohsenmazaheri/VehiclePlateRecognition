@@ -11,6 +11,23 @@ namespace {
 
 constexpr std::size_t kVehiclesTakingTurns = 3;  // per allowed read
 
+constexpr float kCutWeight = 0.02F;
+constexpr std::size_t kFewestCharacters = 4;
+constexpr double kPhotoSideMargin = 0.06;    // on each side, as a share of the plate
+constexpr double kPhotoHeightMargin = 0.15;
+
+RectF grown(const RectF& box, double side, double height)
+{
+    return {box.x - box.w * side, box.y - box.h * height, box.w * (1.0 + 2.0 * side), box.h * (1.0 + 2.0 * height)};
+}
+
+bool touchesEdge(const RectF& box, const RectF& area)
+{
+    constexpr double kNear = 2.0;
+    return box.x <= area.x + kNear || box.y <= area.y + kNear || box.x + box.w >= area.x + area.w - kNear
+           || box.y + box.h >= area.y + area.h - kNear;
+}
+
 // Vehicle boxes overlap in traffic, so a crop often shows the plate of the vehicle behind or beside.
 // A plate sits low on its vehicle, so it belongs to the box whose bottom edge it is relatively nearest.
 bool belongsTo(const PointF& plateCentre, const Track& track, const std::vector<Track>& active)
@@ -54,7 +71,7 @@ TrackUpdate PassagePipeline::process(const Frame& frame)
     for (const Track& track : update.active) {
         VehicleState& state = m_vehicles.try_emplace(track.id, &m_formats).first->second;
         // Until a plate is seen, the photo is the largest view of the vehicle so far.
-        if (!state.emitted && state.plateScore < 0.0 && track.box.area() > state.largestArea) {
+        if (!state.emitted && state.plateRank.first == 0 && track.box.area() > state.largestArea) {
             state.largestArea = track.box.area();
             state.vehicleImage = image.crop(track.box);
         }
@@ -137,45 +154,77 @@ std::vector<const Track*> PassagePipeline::tracksToRead(const std::vector<Track>
     return waiting;
 }
 
+std::optional<Detection> PassagePipeline::findPlate(const Image& frameImage, const RectF& area, const Track& track,
+                                                    const std::vector<Track>& active) const
+{
+    const Image vehicle = frameImage.crop(area);
+    if (vehicle.empty())
+        return std::nullopt;
+    std::optional<Detection> best;
+    for (Detection candidate : m_deps.plateDetector->detect(vehicle)) {
+        if (candidate.confidence < m_config.minPlateConfidence)
+            continue;
+        candidate.box.x += vehicle.originX - frameImage.originX;
+        candidate.box.y += vehicle.originY - frameImage.originY;
+        if (belongsTo(candidate.box.centre(), track, active) && (!best || candidate.confidence > best->confidence))
+            best = candidate;
+    }
+    return best;
+}
+
 void PassagePipeline::readPlate(const Image& frameImage, const Track& track, const std::vector<Track>& active,
                                 VehicleState& state)
 {
     state.lastReadFrame = m_processedFrames;
-    const Image vehicle = frameImage.crop(track.box);
-    if (vehicle.width <= 0 || vehicle.height <= 0)
+    std::optional<Detection> found = findPlate(frameImage, track.box, track, active);
+    if (!found)
         return;
-
-    const Detection* best = nullptr;
-    const auto plates = m_deps.plateDetector->detect(vehicle);
-    for (const Detection& candidate : plates) {
-        if (candidate.confidence < m_config.minPlateConfidence)
-            continue;
-        const PointF centre{vehicle.originX - frameImage.originX + candidate.box.centre().x,
-                            vehicle.originY - frameImage.originY + candidate.box.centre().y};
-        if (belongsTo(centre, track, active) && (!best || candidate.confidence > best->confidence))
-            best = &candidate;
+    // A plate that reaches the edge of the vehicle box can go on beyond it, so look again with more room.
+    const RectF frame = wholeOf(frameImage);
+    if (touchesEdge(found->box, track.box) && !touchesEdge(found->box, frame)) {
+        if (const auto wider = findPlate(frameImage, grown(track.box, 0.15, 0.1), track, active))
+            found = wider;
     }
-    if (!best)
-        return;
 
-    const Image plate = vehicle.crop(best->box);
-    if (plate.width <= 0 || plate.height <= 0)
-        return;
+    const Image surroundings = frameImage.crop(grown(found->box, 0.4, 0.6));
+    const double offsetX = surroundings.originX - frameImage.originX;
+    const double offsetY = surroundings.originY - frameImage.originY;
+    const RectF& box = found->box;
+    PlateView view = m_deps.plateReader->readAt(surroundings, {box.x - offsetX, box.y - offsetY, box.w, box.h});
+    const RectF plateBox{view.box.x + offsetX, view.box.y + offsetY, view.box.w, view.box.h};
 
-    // The largest clear view of the plate also gives the vehicle photo, which then shows the plate.
-    const double score = best->box.area() * best->confidence;
-    if (score > state.plateScore) {
-        state.plateScore = score;
-        state.plateImage = plate;
-        state.vehicleImage = vehicle;
+    std::optional<PlateReading> reading;
+    if (view.reading && view.reading->confidence >= m_config.minReadingConfidence)
+        reading = std::move(view.reading);
+    else if (view.reading) {
+        reading = keepSureCharacters(*view.reading, m_config.minReadingConfidence, m_formats);
+        if (!reading && !m_formats.classify(view.reading->text))
+            reading = markUnsureCharacter(*view.reading, m_config.minReadingConfidence);
     }
-    const auto reading = m_deps.plateReader->read(plate);
-    if (!reading)
-        return;
-    if (reading->confidence >= m_config.minReadingConfidence)
+    // A letter or two found in dirt or on a bumper is not a plate.
+    if (reading && decodeUtf8(reading->text).size() < kFewestCharacters)
+        reading.reset();
+    const bool fits = reading && m_formats.classify(reading->text);
+    const bool fitsPartly = reading && !fits && m_formats.classifyPartly(reading->text);
+    // Characters are missing from a plate that is partly out of the picture, however sure the reader is
+    // of the rest. Such a text only counts when there is no other.
+    const bool cut = !fits && touchesEdge(plateBox, frame);
+    if (reading && cut) {
+        reading->confidence *= kCutWeight;
+        for (float& confidence : reading->characterConfidences)
+            confidence *= kCutWeight;
+    }
+
+    // The photos come from the view that shows the most of the plate, then from the largest clear one.
+    // A margin around the plate keeps its first and last character whole.
+    const PlateRank rank{cut ? 1 : fits ? 4 : fitsPartly ? 3 : 2, plateBox.area() * found->confidence};
+    if (rank > state.plateRank) {
+        state.plateRank = rank;
+        state.plateImage = frameImage.crop(grown(plateBox, kPhotoSideMargin, kPhotoHeightMargin));
+        state.vehicleImage = frameImage.crop(track.box);
+    }
+    if (reading)
         state.voter.add(*reading);
-    else if (const auto sure = keepSureCharacters(*reading, m_config.minReadingConfidence, m_formats))
-        state.voter.add(*sure);
 }
 
 void PassagePipeline::emitPassage(int trackId, VehicleState& state)

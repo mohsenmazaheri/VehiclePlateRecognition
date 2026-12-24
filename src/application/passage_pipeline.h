@@ -5,7 +5,9 @@
 #include "plate_voter.h"
 
 #include <memory>
+#include <optional>
 #include <unordered_map>
+#include <utility>
 
 namespace vpr {
 
@@ -59,12 +61,16 @@ public:
     [[nodiscard]] const PassageCounters& counters() const { return m_counters; }
 
 private:
+    // 0 no plate yet, 1 cut by the edge of the picture, 2 fits no format, 3 fits one partly, 4 fits one.
+    using PlateRank = std::pair<int, double>;
+
     struct VehicleState {
         explicit VehicleState(const PlateFormatRegistry* formats) : voter(formats) {}
         PlateVoter voter;
         Image vehicleImage;
         Image plateImage;
-        double plateScore = -1.0;       // area x confidence of the best plate view so far
+        // The best plate view so far: how complete it is first, then area x confidence.
+        PlateRank plateRank{0, 0.0};
         double largestArea = 0.0;
         std::int64_t lastReadFrame = -1;
         bool crossed = false;
@@ -75,6 +81,9 @@ private:
     };
 
     [[nodiscard]] std::vector<const Track*> tracksToRead(const std::vector<Track>& active, const Image& image) const;
+    // Finds the plate of a vehicle. Boxes are in frame coordinates.
+    [[nodiscard]] std::optional<Detection> findPlate(const Image& frameImage, const RectF& area, const Track& track,
+                                                     const std::vector<Track>& active) const;
     void readPlate(const Image& frameImage, const Track& track, const std::vector<Track>& active, VehicleState& state);
     void emitPassage(int trackId, VehicleState& state);
 

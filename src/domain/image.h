@@ -21,6 +21,12 @@ struct Image {
     [[nodiscard]] Image crop(const RectF& box) const;
 };
 
+// The box that covers the whole image, in its own coordinates.
+[[nodiscard]] inline RectF wholeOf(const Image& image)
+{
+    return {0.0, 0.0, static_cast<double>(image.width), static_cast<double>(image.height)};
+}
+
 [[nodiscard]] Image blankImage(int width, int height, std::int64_t timestampMs = 0);
 
 } // namespace vpr

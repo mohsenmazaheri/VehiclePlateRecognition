@@ -18,6 +18,9 @@ class IPlateFormat {
 public:
     virtual ~IPlateFormat() = default;
     [[nodiscard]] virtual std::string countryCode() const = 0;
+    [[nodiscard]] virtual std::size_t length() const = 0;
+    // True when this character can stand in this place, counted from 0.
+    [[nodiscard]] virtual bool accepts(std::size_t position, char32_t character) const = 0;
     [[nodiscard]] virtual bool matches(std::u32string_view canonical) const = 0;
     // True when the text has the length of the format, every known character fits its position, and
     // at least one character is kUnknownCharacter.
@@ -33,6 +36,8 @@ public:
                        std::string displayTemplate);
 
     [[nodiscard]] std::string countryCode() const override { return m_country; }
+    [[nodiscard]] std::size_t length() const override { return m_pattern.size(); }
+    [[nodiscard]] bool accepts(std::size_t position, char32_t character) const override;
     [[nodiscard]] bool matches(std::u32string_view canonical) const override;
     [[nodiscard]] bool matchesPartly(std::u32string_view canonical) const override;
     [[nodiscard]] std::string display(std::u32string_view canonical) const override;
@@ -55,6 +60,7 @@ struct PlateMatch {
 class PlateFormatRegistry {
 public:
     void add(std::shared_ptr<const IPlateFormat> format);
+    [[nodiscard]] const std::vector<std::shared_ptr<const IPlateFormat>>& formats() const { return m_formats; }
     [[nodiscard]] std::optional<PlateMatch> classify(std::string_view rawText) const;
     // For a text with unknown characters: the first format it fits partly.
     [[nodiscard]] std::optional<PlateMatch> classifyPartly(std::string_view rawText) const;

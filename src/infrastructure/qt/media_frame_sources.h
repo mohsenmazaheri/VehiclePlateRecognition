@@ -26,6 +26,8 @@ public:
 
     void start(FrameHandler onFrame, ErrorHandler onError, FinishedHandler onFinished) override;
     void stop() override;
+    [[nodiscard]] bool canWait() const override { return m_url.isLocalFile(); }
+    void setWaiting(bool waiting) override;
 
 private:
     void handleFrame(const QVideoFrame& frame);
@@ -35,6 +37,7 @@ private:
     QVideoSink* m_sink = nullptr;
     FrameHandler m_onFrame;
     std::int64_t m_index = 0;
+    qint64 m_lastStart = -1;
     QElapsedTimer m_clock;
 };
 

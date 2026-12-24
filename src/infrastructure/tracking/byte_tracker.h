@@ -27,6 +27,7 @@ private:
         int id = 0;
         RectF box;
         RectF predicted;
+        PointF start;  // bottom centre of the first box
         double vx = 0.0;
         double vy = 0.0;
         float confidence = 0.0F;

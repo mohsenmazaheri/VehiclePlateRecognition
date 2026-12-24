@@ -1,5 +1,6 @@
 #include "main_window.h"
 
+#include "application/combined_plate_reader.h"
 #include "application/plate_reader_set.h"
 #include "domain/plate_format.h"
 #include "image_box.h"
@@ -371,7 +372,7 @@ void MainWindow::start()
     }
     config.line = CountingLine{{m_view->lineA().x(), m_view->lineA().y()}, {m_view->lineB().x(), m_view->lineB().y()}};
     clearRun();
-    m_worker = std::make_unique<qt::PipelineWorker>(factory, selectedFormats(), config);
+    m_worker = std::make_unique<qt::PipelineWorker>(factory, selectedFormats(), config, source->canWait());
     m_worker->moveToThread(&m_thread);
     m_thread.start();
     QMetaObject::invokeMethod(m_worker.get(), &qt::PipelineWorker::initialize, Qt::BlockingQueuedConnection);
@@ -383,6 +384,10 @@ void MainWindow::start()
                 m_dropped = dropped;
                 showCounters(counters);
             });
+    connect(m_worker.get(), &qt::PipelineWorker::waitRequested, this, [this](bool waiting) {
+        if (m_source)
+            m_source->setWaiting(waiting);
+    });
     connect(m_worker.get(), &qt::PipelineWorker::countersChanged, this, &MainWindow::showCounters);
     connect(m_worker.get(), &qt::PipelineWorker::passage, this, &MainWindow::addPassage);
     connect(m_worker.get(), &qt::PipelineWorker::failed, this, [this](const QString& message) {
@@ -451,7 +456,18 @@ MainWindow::Text MainWindow::prepareDetectors()
         }
         try {
             m_plateDetector = std::make_shared<YoloV9PlateDetector>(detector.toStdWString());
-            m_plateReader = std::make_shared<SlotPlateReader>(reader.toStdWString(), config.toStdWString());
+            PlateFormatRegistry armenia;
+            armenia.add(armeniaPrivateFormat());
+            armenia.add(armeniaPrivateThreeDigitFormat());
+            std::vector<std::shared_ptr<IPlateReader>> readers{
+                std::make_shared<SlotPlateReader>(reader.toStdWString(), config.toStdWString())};
+            // The second reader is optional: without it the first one reads alone, as before.
+            const QString second = findModel(QStringLiteral("cct_s_v1_global.onnx"));
+            const QString secondConfig = findModel(QStringLiteral("cct_s_v1_global_plate_config.yaml"));
+            m_twoLatinReaders = !second.isEmpty() && !secondConfig.isEmpty();
+            if (m_twoLatinReaders)
+                readers.push_back(std::make_shared<SlotPlateReader>(second.toStdWString(), secondConfig.toStdWString()));
+            m_plateReader = std::make_shared<CombinedPlateReader>(std::move(readers), std::move(armenia));
         } catch (const std::exception& error) {
             m_plateDetector.reset();
             m_plateReader.reset();
@@ -472,7 +488,17 @@ MainWindow::Text MainWindow::prepareDetectors()
             };
         }
         try {
-            m_persianReader = std::make_shared<CtcPlateReader>(reader.toStdWString(), labels.toStdWString());
+            PlateFormatRegistry iran;
+            iran.add(iranPrivateFormat());
+            std::vector<std::shared_ptr<IPlateReader>> readers;
+            // The character finder goes first, because it corrects a plate box that cuts a character.
+            const QString finder = findModel(QStringLiteral("iran_lpr_yolov8_640.onnx"));
+            const QString classes = findModel(QStringLiteral("iran_lpr_yolov8.classes.json"));
+            m_twoPersianReaders = !finder.isEmpty() && !classes.isEmpty();
+            if (m_twoPersianReaders)
+                readers.push_back(std::make_shared<PersianCharacterReader>(finder.toStdWString(), classes.toStdWString()));
+            readers.push_back(std::make_shared<CtcPlateReader>(reader.toStdWString(), labels.toStdWString()));
+            m_persianReader = std::make_shared<CombinedPlateReader>(std::move(readers), std::move(iran));
         } catch (const std::exception& error) {
             const QString reason = QString::fromUtf8(error.what());
             return [vehicles, reason] {
@@ -481,6 +507,13 @@ MainWindow::Text MainWindow::prepareDetectors()
                     .arg(vehicles(), reason);
             };
         }
+    }
+    if (m_twoLatinReaders && m_twoPersianReaders) {
+        return [vehicles] {
+            return tr("Vehicles: %1. Plates: trial models, two readers together for Armenia (Latin letters) and two for "
+                      "Iran (Persian letters).")
+                .arg(vehicles());
+        };
     }
     return [vehicles] {
         return tr("Vehicles: %1. Plates: trial models, Latin letters for Armenia and Persian letters for Iran.")
@@ -647,8 +680,8 @@ void MainWindow::applyReadingThreshold(double value)
 std::shared_ptr<IPlateReader> MainWindow::chooseReader()
 {
     m_readerSet.reset();
-    // Armenia keeps the Latin reader alone and Iran the Persian one. Both countries run the two readers
-    // and keep the reading that fits a plate format.
+    // Armenia runs the Latin readers and Iran the Persian ones. Both countries run all of them and keep
+    // the reading that fits a plate format.
     const int choice = m_countryBox->currentIndex();
     if (choice == 0 || !m_persianReader)
         return m_plateReader;

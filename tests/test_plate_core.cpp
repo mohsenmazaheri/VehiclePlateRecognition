@@ -227,6 +227,78 @@ private slots:
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, plate::decodeCtc(logits.data(), 2, 4, U"AB"));
     }
 
+    // Character finder.
+
+    void theClassNamesOfTheCharacterFinderAreRead()
+    {
+        const std::string json = R"(["plate","0","1","2","3","4","5","6","7","8","9","be","ye","D"])";
+        const std::u32string classes = plate::parsePersianClassNames(json);
+        QCOMPARE(classes.size(), std::size_t{14});
+        QVERIFY(classes[0] == U'\0');  // the plate itself is no character
+        QVERIFY(classes[10] == U'9');
+        QVERIFY(classes[11] == U'ب');
+        QVERIFY(classes[12] == U'ی');
+        QVERIFY(classes[13] == U'\0');
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, plate::parsePersianClassNames(""));
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, plate::parsePersianClassNames(R"(["be","ye"])"));
+    }
+
+    void foundCharactersComeFromLeftToRightWithoutRepeats()
+    {
+        // Three classes: plate, "1", "2". Boxes: a 2 on the right, a 1 on the left, a weaker 2 on the
+        // same spot as the 1, a very weak 1, and the plate.
+        const std::u32string classes{U'\0', U'1', U'2'};
+        const std::vector<float> output{60, 20, 21, 90, 50,  10, 10, 10, 10, 10,  10, 10, 10, 10, 90,  16, 16, 16, 16, 20,
+                                        0, 0, 0, 0, 0.9F,  0, 0.8F, 0, 0.1F, 0,  0.7F, 0, 0.5F, 0, 0};
+        const plate::Letterbox letterbox{2.0, 0, 0};
+        const auto found = plate::decodeCharacters(output.data(), 7, 5, classes, letterbox, 0.25F);
+        QCOMPARE(found.size(), std::size_t{2});
+        QVERIFY(found[0].character == U'1');
+        QVERIFY(found[1].character == U'2');
+        QCOMPARE(found[1].box.x, 27.5);  // back in image coordinates
+        QCOMPARE(found[1].box.w, 5.0);
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, plate::decodeCharacters(output.data(), 6, 5, classes, letterbox, 0.25F));
+    }
+
+    void theBoxIsWidenedForACutCharacterOnly()
+    {
+        const RectF box{20, 10, 80, 20};
+        const std::vector<plate::FoundCharacter> characters{{U'1', 0.7F, RectF{30, 12, 8, 16}},
+                                                            {U'2', 0.7F, RectF{96, 12, 10, 16}},   // cut by the box
+                                                            {U'3', 0.7F, RectF{60, 60, 10, 16}},   // below the plate
+                                                            {U'4', 0.7F, RectF{160, 12, 10, 16}}};  // far away
+        const auto row = plate::inPlateRow(characters, box);
+        QCOMPARE(row.size(), std::size_t{2});
+        const RectF wide = plate::aroundCharacters(row, box);
+        QCOMPARE(wide.x, 20.0);
+        QCOMPARE(wide.x + wide.w, 109.0);
+        // A weak find does not widen the box.
+        QCOMPARE(plate::aroundCharacters({{U'2', 0.3F, RectF{96, 12, 10, 16}}}, box).w, 80.0);
+    }
+
+    void aFinderScoreBecomesAConfidenceThatRisesWithIt()
+    {
+        float last = -1.0F;
+        for (float score = 0.0F; score <= 1.0F; score += 0.05F) {
+            const float confidence = plate::characterConfidence(score);
+            QVERIFY(confidence > last);
+            QVERIFY(confidence <= 1.0F);
+            last = confidence;
+        }
+        QVERIFY(plate::characterConfidence(0.7F) > 0.95F);
+        QVERIFY(plate::characterConfidence(0.3F) < 0.6F);
+    }
+
+    void aGreyscaleReaderGetsOneByteAPixel()
+    {
+        plate::ReaderConfig config = smallConfig();
+        config.channels = 1;
+        std::vector<std::uint8_t> tensor;
+        plate::prepareReaderInput(solid(8, 4, 255, 0, 0), config, tensor);
+        QCOMPARE(tensor.size(), std::size_t{8});
+        QCOMPARE(static_cast<int>(tensor[0]), 76);  // the weight of red
+    }
+
     // Plate clean up for the CTC reader. Values checked against OpenCV.
 
     void greyUsesTheOpenCvWeights()
