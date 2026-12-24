@@ -6,7 +6,19 @@ Target plates: standard private plates of Armenia and Iran, and the public (ع) 
 
 ![The test tool on a street video from Yerevan: tracked vehicles, the yellow counting line, and the plate, plate photo and vehicle photo of the last vehicle that crossed it](docs/images/test-ui-road.jpg)
 
-*The test tool on a phone video from Yerevan. The second half of every plate number, and the people in one car, are pixelated for privacy.*
+*Armenia chosen: a phone video from Yerevan.*
+
+![The test tool on an Iranian road camera video: the last vehicle that crossed the line, its plate photo, and a table with private plates and one taxi plate](docs/images/test-ui-road-iran.jpg)
+
+*Iran chosen: a road camera video. The Type column shows private plates and a taxi.*
+
+The letter tells the type of an Iranian plate:
+
+| Private (here ط) | Public (ع) | Taxi (ت) |
+|---|---|---|
+| ![Iranian private plate, white, with the letter ط](docs/images/plate-ir-private.jpg) | ![Iranian public plate, yellow, with the letter ع](docs/images/plate-ir-public.jpg) | ![Iranian taxi plate, yellow, with the letter ت and the word TAXI](docs/images/plate-ir-taxi.jpg) |
+
+*In all pictures the second half of every plate number, and people who can be seen, are covered for privacy.*
 
 **Status: early development.** The architecture, tracking, line crossing, plate voting, storage and test UI work and are tested.
 Vehicles are detected with a pretrained YOLOX-S model, and plates are found and read with published **trial** models, all on the CPU:
@@ -70,7 +82,8 @@ They are personal data and stay out of git.
 ## Extending
 
 - **New camera:** implement `IFrameSource`. See `src/infrastructure/qt/media_frame_sources.h`.
-- **New country:** add a `PatternPlateFormat` definition and train the reader on its characters.
+- **New country:** add a `PatternPlateFormat` definition, and a reader for its characters if no present one knows them.
+- **New plate type:** add a `PatternPlateFormat` with its own `PlateKind`, as the public and taxi plates of Iran do.
 - **New model:** implement `IVehicleDetector`, `IPlateDetector` or `IPlateReader`.
 
 ## Documents
@@ -81,6 +94,8 @@ turns them into the Word files in `docs/en` and `docs/fa` in about a second, wit
 ## Data and privacy
 
 Plate numbers and road footage are personal data. They are ignored by git and must not be committed.
+The pictures in `docs/images` are the exception: the second half of each plate number and the people in them are covered with random
+colours, so the hidden digits cannot be recovered.
 The test tool deletes stored passages and their photos after 30 days.
 
 ## Third party licences
