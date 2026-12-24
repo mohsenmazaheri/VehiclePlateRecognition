@@ -1,4 +1,6 @@
 #pragma once
+#include "types.h"
+
 #include <memory>
 #include <optional>
 #include <string>
@@ -18,6 +20,7 @@ class IPlateFormat {
 public:
     virtual ~IPlateFormat() = default;
     [[nodiscard]] virtual std::string countryCode() const = 0;
+    [[nodiscard]] virtual PlateKind kind() const { return PlateKind::Private; }
     [[nodiscard]] virtual std::size_t length() const = 0;
     // True when this character can stand in this place, counted from 0.
     [[nodiscard]] virtual bool accepts(std::size_t position, char32_t character) const = 0;
@@ -33,9 +36,10 @@ public:
 class PatternPlateFormat final : public IPlateFormat {
 public:
     PatternPlateFormat(std::string countryCode, std::string pattern, std::u32string letters,
-                       std::string displayTemplate);
+                       std::string displayTemplate, PlateKind kind = PlateKind::Private);
 
     [[nodiscard]] std::string countryCode() const override { return m_country; }
+    [[nodiscard]] PlateKind kind() const override { return m_kind; }
     [[nodiscard]] std::size_t length() const override { return m_pattern.size(); }
     [[nodiscard]] bool accepts(std::size_t position, char32_t character) const override;
     [[nodiscard]] bool matches(std::u32string_view canonical) const override;
@@ -49,12 +53,14 @@ private:
     std::string m_pattern;
     std::u32string m_letters;
     std::string m_template;
+    PlateKind m_kind;
 };
 
 struct PlateMatch {
     std::string countryCode;
     std::string canonical;
     std::string display;
+    PlateKind kind = PlateKind::Undetermined;
 };
 
 class PlateFormatRegistry {
@@ -62,7 +68,8 @@ public:
     void add(std::shared_ptr<const IPlateFormat> format);
     [[nodiscard]] const std::vector<std::shared_ptr<const IPlateFormat>>& formats() const { return m_formats; }
     [[nodiscard]] std::optional<PlateMatch> classify(std::string_view rawText) const;
-    // For a text with unknown characters: the first format it fits partly.
+    // For a text with unknown characters: the first format it fits partly. The kind is only given when
+    // every format it fits agrees on it, because the unknown character may be the one that tells.
     [[nodiscard]] std::optional<PlateMatch> classifyPartly(std::string_view rawText) const;
     [[nodiscard]] static std::u32string normalize(std::string_view rawText);
 
@@ -70,10 +77,14 @@ private:
     std::vector<std::shared_ptr<const IPlateFormat>> m_formats;
 };
 
-// Standard private plates of the two target countries.
+// Plates of the two target countries: private ones, and the public and taxi plates of Iran.
 [[nodiscard]] std::shared_ptr<const IPlateFormat> armeniaPrivateFormat();
 [[nodiscard]] std::shared_ptr<const IPlateFormat> armeniaPrivateThreeDigitFormat();
 [[nodiscard]] std::shared_ptr<const IPlateFormat> iranPrivateFormat();
-[[nodiscard]] PlateFormatRegistry defaultPlateFormats();
+[[nodiscard]] std::shared_ptr<const IPlateFormat> iranPublicFormat();
+[[nodiscard]] std::shared_ptr<const IPlateFormat> iranTaxiFormat();
+[[nodiscard]] PlateFormatRegistry armeniaPlateFormats();
+[[nodiscard]] PlateFormatRegistry iranPlateFormats();
+[[nodiscard]] PlateFormatRegistry defaultPlateFormats();  // both countries
 
 } // namespace vpr

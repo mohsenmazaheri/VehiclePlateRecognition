@@ -19,5 +19,6 @@ private:
 };
 
 [[nodiscard]] const char* statusName(PassageStatus status);
+[[nodiscard]] const char* plateKindName(PlateKind kind);  // empty when undetermined
 
 } // namespace vpr::qt

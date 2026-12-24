@@ -31,7 +31,9 @@ struct PipelineConfig {
 
 struct PassageCounters {
     long crossed = 0;
-    long read = 0;
+    long read = 0;        // of every type
+    long readPublic = 0;  // of these, public and taxi plates
+    long readTaxi = 0;
     long unknownFormat = 0;
     long notVisible = 0;
     long partlyRead = 0;

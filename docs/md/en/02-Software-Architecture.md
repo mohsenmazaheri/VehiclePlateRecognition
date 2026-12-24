@@ -13,7 +13,7 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 | Layer | Folder | Contains | May depend on |
 | --- | --- | --- | --- |
 | Domain | src/domain | Images, tracks, events, ports, plate formats | Standard library only |
-| Application | src/application | PassagePipeline, LineCrossingDetector, PlateVoter, PlateReaderSet | Domain |
+| Application | src/application | PassagePipeline, LineCrossingDetector, PlateVoter, CombinedPlateReader | Domain |
 | Tracking adapter | src/infrastructure/tracking | ByteTracker | Domain |
 | Qt adapters | src/infrastructure/qt | Frame sources, output files, SQLite, worker thread | Application, Qt |
 | ONNX adapter | src/infrastructure/onnx | YoloxVehicleDetector, YoloV9PlateDetector, SlotPlateReader, CtcPlateReader, model input and output, plate clean up | Domain, ONNX Runtime |
@@ -28,7 +28,7 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 | IVehicleDetector | Find vehicles in a frame | YoloxVehicleDetector, and simulation for tests |
 | ITracker | Keep vehicle identity across frames | ByteTracker |
 | IPlateDetector | Find the plate in a vehicle crop | YoloV9PlateDetector with a trial model, and simulation for tests |
-| IPlateReader | Read the text of a plate crop | SlotPlateReader with two trial models for Latin letters, CtcPlateReader and PersianCharacterReader with a trial model each for Persian letters, CombinedPlateReader that joins readers of one script character by character, PlateReaderSet that chooses between scripts, and simulation for tests |
+| IPlateReader | Read the text of a plate crop | SlotPlateReader with two trial models for Latin letters, CtcPlateReader and PersianCharacterReader with a trial model each for Persian letters, CombinedPlateReader that joins readers of one script character by character, and simulation for tests |
 | IPlateFormat | Validate and display the text of one plate format | PatternPlateFormat |
 | IPassageSink | Receive finished events | EvidenceSink, SqlitePassageRepository |
 | IPassageRepository | Search and delete stored events | SqlitePassageRepository |
@@ -40,7 +40,7 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 - The vehicle detector returns boxes, and the tracker turns them into stable tracks.
 - Plates are searched in every second processed frame by default. A limit on reads per frame can be set: the test application allows one, because one plate costs the plate detector and up to four readers. The vehicles nearest the line take turns, three per allowed read.
 - A plate found in a vehicle crop is used only if it belongs to that vehicle: of all vehicle boxes that contain it, it must be relatively nearest to the bottom of this one. Vehicle boxes overlap in traffic, and without this check a vehicle took the plate of the one behind it.
-- Each reader gives a confidence per character, and the confidence of a reading is that of its least sure character. A reading at or above the minimum reading confidence goes to the voter of that vehicle whole. The test application uses 0.75 by default since 20 December 2026 (0.9 before). The user can change it in the toolbar between 0.30 and 0.99, also while a source runs; the change reaches the pipeline and the reader set at once and is saved for the next start. In a reading below it, the characters that reach the minimum are kept in their places and the others become '?'. This partial reading is kept only when at least half of its characters are sure and they fit a configured format in their positions, so each kept character still has its country and slot. A plate that fits no format, such as a taxi plate, keeps its text when at most one character is unsure. A text of fewer than four characters is not taken for a plate.
+- Each reader gives a confidence per character, and the confidence of a reading is that of its least sure character. A reading at or above the minimum reading confidence goes to the voter of that vehicle whole. The test application uses 0.75 by default since 20 December 2026 (0.9 before). The user can change it in the toolbar between 0.30 and 0.99, also while a source runs; the change reaches the pipeline at once and is saved for the next start. In a reading below it, the characters that reach the minimum are kept in their places and the others become '?'. This partial reading is kept only when at least half of its characters are sure and they fit a configured format in their positions, so each kept character still has its country and slot. A plate that fits no format, such as a military plate, keeps its text when at most one character is unsure. A text of fewer than four characters is not taken for a plate.
 - The plate detector sometimes cuts the first or last character. When the plate reaches the edge of the vehicle box, the search is repeated with more room. The readers get the plate with its surroundings, and the Persian character finder, which looks a little beyond the box, returns a wider box when it sees a character outside it. The next reader then reads the wider plate.
 - A plate cut by the edge of the picture lost characters that no reader can see, however sure it is of the rest. Such a reading counts only when there is no other.
 - The photos come from the view that shows the most of the plate: a reading that fits a format fully, then partly, then any plate, and last one cut by the picture edge. Among equal views the largest clear one wins. The plate photo has a margin of 6 percent at the sides and 15 percent above and below. Until a plate is found, the vehicle photo is the largest view of the vehicle.
@@ -63,6 +63,8 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 | Model threads do not spin while idle | Several models run one after another. With spinning, one model's idle threads took the processor from the next, and processing fell from about 11 to about 3 frames per second |
 | Four separate results: read, partly read, unknown format, not visible | A system that only reports easy plates must not look accurate. This supports the coverage measure. A partly read plate is not counted as read |
 | Tracker prediction based on time | Tracks survive dropped frames |
+| One country per run | A vehicle that enters Armenia or Iran from abroad gets a temporary plate of that country. With both countries chosen, plates of one were sometimes read as plates of the other |
+| Plate type from the letter | Public (ع) and taxi (ت) plates of Iran have the layout of private ones. Each is a format of its own with a type. When the letter was not read, the type is left open and never guessed as private |
 | Formats defined as data | A new country needs a definition, not new core code |
 | Line in normalized coordinates | It survives a change of resolution |
 
@@ -87,7 +89,7 @@ The models run on real footage from Yerevan and Iran. Results are in sections 11
 - Second Latin reader, trial: cct_s_v1_global, an older model of the same project, about 30 ms per plate. It was chosen by a comparison on 122 Yerevan plate pictures made small and noisy: the main reader or this one was right on 89, against 75 with the other candidate, global_mobile_vit_v2.
 - Second Iranian reader, trial: iran_lpr_yolov8_640, a YOLOv8 model that finds the characters one by one, about 35 ms per plate. Its scores also measure how well a box fits and stay near 0.75 for a perfect character, so they are translated into a confidence first. The translation is an estimate, to be replaced by one measured on labelled plates.
 - Joining two readers: combineReadings lines the two texts up, so a character that one of them missed does not shift the others. In each place, agreement raises the confidence and disagreement lowers it. A character that cannot stand in its place of the format, such as a B among digits, gives way to one that can. But when the readers are sure of a letter the format does not use, such as ع, the plate is of another type and is not bent into the format. Texts that share less than half of the plate are not mixed.
-- Reader choice: the test application uses the two Latin readers for Armenia alone, the two Persian readers for Iran alone, and PlateReaderSet for both countries. PlateReaderSet runs all of them and keeps the most confident reading that fits a configured format. A reading that fits none but is certain in every character, which needs two readers that agree, is a plate of another type or country and competes by its confidence. When none fits, it keeps the most confident reading, which is then counted as an unknown format.
+- Reader choice: the test application loads the two Latin readers for Armenia and the two Persian readers for Iran, only for the chosen country. Until 24 December 2026 both countries could be chosen together, with a class that picked between the scripts. That option and the class were removed.
 - Licence of the trial models: the first two projects use the MIT licence for their code, but the plate detector comes from YOLOv9, whose original repository is GPL-3.0, and a third party model card states that the reader's training data is non commercial (CC-BY-NC-ND-4.0). This has not been confirmed at the source. The Platrix training scripts build plates from the Iranis character dataset, whose licence is not confirmed either. The page of the second Iranian reader says MIT, but the model file itself declares AGPL-3.0 (Ultralytics), so it must be treated as AGPL-3.0. All are used for trials only, not for a customer pilot.
 - Planned: our own plate detector and readers, trained on our data under licences that allow commercial use.
 - Model files and trained weights stay out of git.
@@ -106,7 +108,7 @@ Implement IFrameSource, create it in the composition root, and call the frame ha
 
 ### Add a country
 
-Add a PatternPlateFormat definition, such as country code, pattern and display template. If the country uses another script, add a reader for it to the PlateReaderSet in the composition root. An automated test shows that the format part needs no core change.
+Add a PatternPlateFormat definition, such as country code, pattern and display template. If the country uses another script, add a reader for it in the composition root. An automated test shows that the format part needs no core change.
 
 ### Add a model
 
@@ -120,10 +122,10 @@ The test application is in English, Persian and Armenian, and the language can b
 
 | Check | Covers | Status |
 | --- | --- | --- |
-| test_core, 64 tests | Formats, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, partly read plates, immediate reporting at the crossing, joining two readers, plates cut by the picture edge, choice between several readers, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_core, 57 tests | Formats, plate types, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, partly read plates, immediate reporting at the crossing, joining two readers, plates cut by the picture edge, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_plate_core, 28 tests | Plate model input preparation, box decoding, reader config, text decoding, Persian alphabet, wrong shapes, label list and CTC decoding, the clean up steps of the Persian reader, the Persian character finder | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_real_plates, 6 tests | Real plate models, all five, load and run. With hand checked photos in data/plate-samples, every plate must be read right | Passing on the same setup with 14 of 14 photos read right. The photo part skips on CI because the photos are private |
-| test_qt_adapters, 6 tests | Image conversion, a file that waits so no frame is lost, output files, database, deletion, full chain on a thread | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_qt_adapters, 7 tests | Image conversion, a file that waits so no frame is lost, output files, database, an older database that gets the plate type, deletion, full chain on a thread | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_yolox_core, 7 tests | YOLOX input preparation, output decoding, overlap removal, wrong shapes | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_real_detector, 3 tests | Real YOLOX-S on one sample picture, real detections crossing the line | Passing on the same setup, skipped when the model is not downloaded |
 | test_video_file, 1 test | A generated MP4 through decoder, worker thread, YOLOX, tracker and line | Passing on the same setup, skipped when the model is not downloaded or no encoder exists |
@@ -206,3 +208,17 @@ On 24 December 2026 the second readers were added (section 7), video files were 
 - The missed first car of one video had another cause. The test application played the file in real time and dropped the frames in which the car was visible, about 0.6 seconds. In a run of 100 seconds after the change no frame was dropped.
 - Unknown format in the Iranian videos is now mostly public transport (ع) and taxi (ت) plates read in full. A blue plate with the letter ث is still read with characters missing.
 - With both countries chosen, a few plates on the Yerevan videos that are not Iranian still get an Iranian reading, although two yellow bus plates no longer do. For footage from one country, choosing that country is safer.
+
+### 12.3 Public and taxi plates of Iran, one country per run
+
+On 24 December 2026 the public (ع) and taxi (ت) plates of Iran became types of their own that count as read. The option for both countries together was removed, so the rows for it in the tables above are history. The code before and after this change ran on the same frames, threshold 0.75, with Iran chosen. These are counts, not a measured accuracy.
+
+| Videos | Set up | Crossed | Read | Private | Public | Taxi | Partly read | Unknown format | No plate read |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Iran, 3 | Private plates only | 623 | 394 | 394 | 0 | 0 | 27 | 55 | 147 |
+| Iran, 3 | All three types | 623 | 440 | 394 | 42 | 4 | 30 | 6 | 147 |
+
+- No private plate changed. Only plates with ع or ت moved, from unknown format to read or partly read.
+- Knowing the format also helps the reading: in four of these plates it removed a character too many or kept the place of a missing one.
+- The 6 that stay unknown are plates cut or misread, and one blue plate with the letter ث.
+- Three Yerevan videos with 127 crossings were run again with Armenia chosen. Every result was the same.

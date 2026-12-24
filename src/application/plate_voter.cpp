@@ -221,6 +221,7 @@ std::optional<VoteResult> PlateVoter::characterResult() const
     out.canonical = match->canonical;
     out.display = match->display;
     out.countryCode = match->countryCode;
+    out.kind = match->kind;
     out.confidence = total > 0.0F ? supported / total : 0.0F;
     return out;
 }
@@ -309,6 +310,7 @@ std::optional<VoteResult> PlateVoter::wholeReadingsResult() const
         out.canonical = match.canonical;
         out.display = match.display;
         out.countryCode = match.countryCode;
+        out.kind = match.kind;
     };
 
     if (const auto match = m_formats->classify(encodeUtf8(voted))) {

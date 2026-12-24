@@ -20,6 +20,10 @@
         <translation>Մասամբ կարդացվել է</translation>
     </message>
     <message>
+        <source>Only plates of this country are accepted as read. Others are listed as unknown format. Stop the source to change the country.</source>
+        <translation>Միայն այս երկրի համարանիշերն են ընդունվում որպես կարդացված։ Մյուսները նշվում են որպես անհայտ ձևաչափ։ Երկիրը փոխելու համար կանգնեցրեք աղբյուրը։</translation>
+    </message>
+    <message>
         <source>Reading threshold: </source>
         <translation>Ընթերցման շեմ՝ </translation>
     </message>
@@ -30,6 +34,21 @@
     <message>
         <source>Ready. Drag either end of the yellow line to move it.</source>
         <translation>Պատրաստ է։ Դեղին գիծը տեղափոխելու համար քաշեք նրա ծայրերից մեկը։</translation>
+    </message>
+    <message>
+        <source>Private</source>
+        <comment>type of plate</comment>
+        <translation>Մասնավոր</translation>
+    </message>
+    <message>
+        <source>Public</source>
+        <comment>type of plate: buses, trucks and other public or commercial vehicles</comment>
+        <translation>Հանրային</translation>
+    </message>
+    <message>
+        <source>Taxi</source>
+        <comment>type of plate</comment>
+        <translation>Տաքսի</translation>
     </message>
     <message>
         <source>Vehicle Plate Recognition: test tool</source>
@@ -62,14 +81,6 @@
     <message>
         <source>Plates: Iran</source>
         <translation>Համարանիշեր: Իրան</translation>
-    </message>
-    <message>
-        <source>Plates: Armenia and Iran</source>
-        <translation>Համարանիշեր: Հայաստան և Իրան</translation>
-    </message>
-    <message>
-        <source>Only plates of these countries are accepted as read. Others are listed as unknown format.</source>
-        <translation>Կարդացված են համարվում միայն այս երկրների համարանիշերը։ Մյուսները նշվում են որպես անհայտ ձևաչափ։</translation>
     </message>
     <message>
         <source>Language</source>
@@ -112,6 +123,10 @@
         <translation>Կարգավիճակ</translation>
     </message>
     <message>
+        <source>Type</source>
+        <translation>Տեսակ</translation>
+    </message>
+    <message>
         <source>No passage yet</source>
         <translation>Դեռ անցում չկա</translation>
     </message>
@@ -144,8 +159,16 @@
         <translation>Աղբյուրի սխալ: %1</translation>
     </message>
     <message>
-        <source>Synthetic demo: scripted plates of both countries, kept apart from real results. It shows no real accuracy.</source>
-        <translation>Սինթետիկ ցուցադրություն: երկու երկրների նախապես գրված համարանիշեր, որոնք պահվում են իրական արդյունքներից առանձին։ Իրական ճշգրտություն ցույց չի տալիս։</translation>
+        <source>Synthetic demo: scripted plates, kept apart from real results. It shows no real accuracy.</source>
+        <translation>Սինթետիկ ցուցադրություն: նախապես գրված համարանիշեր, որոնք պահվում են իրական արդյունքներից առանձին։ Իրական ճշգրտություն ցույց չի տալիս։</translation>
+    </message>
+    <message>
+        <source>Vehicles: %1. %2, trial models, two readers together.</source>
+        <translation>Մեքենաներ: %1։ %2, փորձնական մոդելներ, երկու ընթերցիչ միասին։</translation>
+    </message>
+    <message>
+        <source>Vehicles: %1. %2, trial models, one reader. The second one was not found. Run scripts/fetch-dependencies.sh.</source>
+        <translation>Մեքենաներ: %1։ %2, փորձնական մոդելներ, մեկ ընթերցիչ։ Երկրորդը չի գտնվել։ Գործարկեք scripts/fetch-dependencies.sh-ը։</translation>
     </message>
     <message>
         <source>No vehicle model found, so no vehicles are detected. Run scripts/fetch-dependencies.sh.</source>
@@ -168,22 +191,6 @@
         <translation>Մեքենաներ: %1։ Համարանիշի մոդելները չհաջողվեց բեռնել, ուստի համարանիշեր չեն կարդացվում: %2</translation>
     </message>
     <message>
-        <source>Vehicles: %1. Plates: trial models. The Persian reader was not found, so Iranian plates are not read. Run scripts/fetch-dependencies.sh.</source>
-        <translation>Մեքենաներ: %1։ Համարանիշեր: փորձնական մոդելներ։ Պարսկերեն տառերի ընթերցման մոդելը չի գտնվել, ուստի իրանական համարանիշերը չեն կարդացվում։ Գործարկեք scripts/fetch-dependencies.sh։</translation>
-    </message>
-    <message>
-        <source>Vehicles: %1. Plates: trial models. The Persian reader failed to load, so Iranian plates are not read: %2</source>
-        <translation>Մեքենաներ: %1։ Համարանիշեր: փորձնական մոդելներ։ Պարսկերեն տառերի ընթերցման մոդելը չհաջողվեց բեռնել, ուստի իրանական համարանիշերը չեն կարդացվում: %2</translation>
-    </message>
-    <message>
-        <source>Vehicles: %1. Plates: trial models, two readers together for Armenia (Latin letters) and two for Iran (Persian letters).</source>
-        <translation>Մեքենաներ: %1։ Համարանիշեր: փորձնական մոդելներ, երկու ընթերցիչ միասին Հայաստանի համար (լատինական տառեր) և երկուսը Իրանի համար (պարսկերեն տառեր)։</translation>
-    </message>
-    <message>
-        <source>Vehicles: %1. Plates: trial models, Latin letters for Armenia and Persian letters for Iran.</source>
-        <translation>Մեքենաներ: %1։ Համարանիշեր: փորձնական մոդելներ, լատինական տառեր Հայաստանի և պարսկերեն տառեր Իրանի համար։</translation>
-    </message>
-    <message>
         <source>Built without ONNX Runtime, so no vehicles are detected. Run scripts/fetch-dependencies.sh and rebuild.</source>
         <translation>Ծրագիրը կառուցված է առանց ONNX Runtime-ի, ուստի մեքենաներ չեն հայտնաբերվում։ Գործարկեք scripts/fetch-dependencies.sh ֆայլը և վերակառուցեք ծրագիրը։</translation>
     </message>
@@ -194,6 +201,10 @@
     <message>
         <source>No plate photo</source>
         <translation>Համարանիշի լուսանկար չկա</translation>
+    </message>
+    <message>
+        <source>%L1 (public %L2, taxi %L3)</source>
+        <translation>%L1 (հանրային %L2, տաքսի %L3)</translation>
     </message>
     <message>
         <source>Crossed %L1 | Read %L2 | Partly read %L3 | Unknown %L4 | No plate %L5 | Dropped frames %L6</source>

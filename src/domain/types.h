@@ -53,6 +53,14 @@ enum class PassageStatus {
     PartlyRead      // some characters read, each in its place of a country format, the rest shown as '?'
 };
 
+// The type of a plate, as far as its text tells. Stored as a number, so new values go at the end.
+enum class PlateKind {
+    Undetermined,  // no plate, an unknown format, or the character that tells the type was not read
+    Private,
+    Public,        // Iran, letter ع: buses, trucks and other public or commercial vehicles
+    Taxi           // Iran, letter ت
+};
+
 enum class CrossingDirection { Forward, Backward };
 
 struct PassageEvent {
@@ -63,6 +71,7 @@ struct PassageEvent {
     std::string plateText;      // canonical text, without separators
     std::string displayText;    // for people, for example "12 AB 345"
     std::string countryCode;    // "AM", "IR" or empty
+    PlateKind kind = PlateKind::Undetermined;
     float confidence = 0.0F;
     Image vehicleImage;
     Image plateImage;

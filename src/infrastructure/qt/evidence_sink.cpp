@@ -20,6 +20,17 @@ const char* statusName(PassageStatus status)
     return "not_visible";
 }
 
+const char* plateKindName(PlateKind kind)
+{
+    switch (kind) {
+    case PlateKind::Undetermined: return "";
+    case PlateKind::Private: return "private";
+    case PlateKind::Public: return "public";
+    case PlateKind::Taxi: return "taxi";
+    }
+    return "";
+}
+
 EvidenceSink::EvidenceSink(QString directory) : m_directory(std::move(directory))
 {
     QDir().mkpath(m_directory);
@@ -49,6 +60,7 @@ void EvidenceSink::onPassage(const PassageEvent& event)
     json[QStringLiteral("plate")] = QString::fromStdString(event.plateText);
     json[QStringLiteral("plateDisplay")] = QString::fromStdString(event.displayText);
     json[QStringLiteral("country")] = QString::fromStdString(event.countryCode);
+    json[QStringLiteral("plateType")] = QString::fromLatin1(plateKindName(event.kind));
     json[QStringLiteral("confidence")] = static_cast<double>(event.confidence);
 
     if (!event.vehicleImage.empty()) {

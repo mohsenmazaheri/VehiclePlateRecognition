@@ -2,7 +2,7 @@
 
 A cross platform (Windows, Linux) C++20 and Qt 6 library that tracks vehicles in video and, when a
 vehicle crosses an adjustable line, reports its plate number with a photo of the vehicle.
-Target plates: standard private plates of Armenia and Iran.
+Target plates: standard private plates of Armenia and Iran, and the public (ع) and taxi (ت) plates of Iran.
 
 ![The test tool on a street video from Yerevan: tracked vehicles, the yellow counting line, and the plate, plate photo and vehicle photo of the last vehicle that crossed it](docs/images/test-ui-road.jpg)
 
@@ -12,10 +12,10 @@ Target plates: standard private plates of Armenia and Iran.
 Vehicles are detected with a pretrained YOLOX-S model, and plates are found and read with published **trial** models, all on the CPU:
 two readers for Latin letters (Armenia) and two for Persian digits and letters (Iran). The two readers of a script are joined
 character by character: where they agree the character counts as surer, where they disagree the surer one wins or the place
-stays unknown. With both countries chosen, the reading that fits a plate format is kept. Characters read surely stay in their places when others are unsure, and the passage is then shown
+stays unknown. Characters read surely stay in their places when others are unsure, and the passage is then shown
 as partly read, for example `34 ?B 567`. On seven phone videos from Yerevan, with Armenia chosen, 242 vehicles crossed the line,
-203 plates were read in a private Armenian format and 7 partly. On three Iranian road camera videos, 623 vehicles crossed, 394
-plates were read in the private Iranian format and 27 partly.
+203 plates were read in a private Armenian format and 7 partly. On three Iranian road camera videos, 623 vehicles crossed, 440
+plates were read (394 private, 42 public, 4 taxi) and 30 partly.
 **Accuracy has not been measured yet**, because no labelled test set exists, and the trial models are not cleared for commercial
 use (see Third party licences).
 
@@ -36,7 +36,9 @@ ctest --test-dir build --output-on-failure
 ```
 
 Run `build/apps/test-ui/vpr-test-ui`, choose **Synthetic demo** or **Video file...** and press Start. Drag either end of the yellow line to move it.
-The plate list in the toolbar sets which countries are accepted: Armenia, Iran, or both (the default).
+The plate list in the toolbar sets the country: Armenia (the default) or Iran. It is one country at a time, because a vehicle that
+enters either country from abroad gets a temporary plate there. Stop the source to change it.
+The Type column says whether a plate is private, public or taxi.
 The reading threshold next to it (0.75 by default) sets how sure each character must be. Characters below it show as `?` in
 their places. A lower value reads more of dirty plates but makes more mistakes. A change applies at once, also while a video
 runs, and is kept for the next start.
@@ -45,7 +47,7 @@ cannot wait: frames are dropped when the computer is busy, and the counter below
 When a vehicle crosses the line, its plate text, plate photo and vehicle photo show at once and a row is added to the table.
 The table lists the passages of the current run; type in the search box to find stored passages of earlier runs.
 The window is in English, Persian and Armenian: choose the language at the right end of the toolbar, also while a video runs.
-Options: `--language en|fa|hy` sets the language, `--video <file>` starts a file directly, `--line ax,ay,bx,by` places the line (0 to 1 of the picture), `--data-dir <folder>`
+Options: `--language en|fa|hy` sets the language, `--country am|ir` the country, `--video <file>` starts a file directly, `--line ax,ay,bx,by` places the line (0 to 1 of the picture), `--data-dir <folder>`
 keeps passages and photos there, and `--quit-at-end` exits when the video ends, after saving `--snapshot <file>` if given.
 
 Hand checked vehicle photos named after their plate, for example `data/plate-samples/12AB345.jpg`, are read by the `real_plates` test.

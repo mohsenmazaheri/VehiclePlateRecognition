@@ -68,6 +68,17 @@ std::shared_ptr<SyntheticScene> SyntheticScene::demo(int width, int height)
     });
 }
 
+std::shared_ptr<SyntheticScene> SyntheticScene::demoOf(const std::string& countryCode, int width, int height)
+{
+    const std::vector<std::string> plates = countryCode == "IR"
+        ? std::vector<std::string>{encodeUtf8(U"12ب34567"), encodeUtf8(U"77ع12313"), encodeUtf8(U"77م12313"), encodeUtf8(U"12ت34567")}
+        : std::vector<std::string>{"34AB567", "123AB45", "70XY123", "56CD789"};
+    std::vector<SceneVehicle> vehicles = demo(width, height)->vehicles();
+    for (std::size_t i = 0; i < plates.size(); ++i)
+        vehicles[i].plate = plates[i];
+    return std::make_shared<SyntheticScene>(width, height, std::move(vehicles));
+}
+
 std::vector<Detection> SimVehicleDetector::detect(const Image& frame)
 {
     std::vector<Detection> out;

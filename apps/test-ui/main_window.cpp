@@ -1,7 +1,6 @@
 #include "main_window.h"
 
 #include "application/combined_plate_reader.h"
-#include "application/plate_reader_set.h"
 #include "domain/plate_format.h"
 #include "image_box.h"
 #include "infrastructure/qt/evidence_sink.h"
@@ -122,6 +121,17 @@ QString statusText(PassageStatus status)
     return {};
 }
 
+QString kindText(PlateKind kind)
+{
+    switch (kind) {
+    case PlateKind::Undetermined: return {};
+    case PlateKind::Private: return MainWindow::tr("Private", "type of plate");
+    case PlateKind::Public: return MainWindow::tr("Public", "type of plate: buses, trucks and other public or commercial vehicles");
+    case PlateKind::Taxi: return MainWindow::tr("Taxi", "type of plate");
+    }
+    return {};
+}
+
 #ifdef VPR_HAS_ONNX
 // VPR_MODELS, or a models folder next to the program or in any folder above it. Build folders made by
 // IDEs, such as build/Desktop_Qt_..._Debug/apps/test-ui, sit at different depths below the project.
@@ -174,11 +184,10 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
         m_sourceBox->addItem(QString());
     m_toolbar->addWidget(m_sourceBox);
     m_countryBox = new QComboBox(this);
-    for (int i = 0; i < 3; ++i)
+    // One country at a time: a vehicle that enters either country from abroad gets a temporary plate of
+    // that country, so its roads carry one kind of plate. Armenia is first and the default.
+    for (int i = 0; i < 2; ++i)
         m_countryBox->addItem(QString());
-    // Both countries by default: on the Yerevan test videos this reads every Armenian plate exactly as
-    // Armenia alone does, and Iranian plates are read too.
-    m_countryBox->setCurrentIndex(2);
     m_toolbar->addWidget(m_countryBox);
     m_thresholdBox = new QDoubleSpinBox(this);
     m_thresholdBox->setRange(0.30, 0.99);
@@ -216,7 +225,7 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
     m_vehiclePhoto->setMinimumHeight(200);
     m_search = new QLineEdit(this);
     m_search->setClearButtonEnabled(true);
-    m_table = new QTableWidget(0, 4, this);
+    m_table = new QTableWidget(0, 5, this);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -282,8 +291,8 @@ void MainWindow::retranslate()
     m_sourceBox->setItemText(3, tr("Stream URL (RTSP)..."));
     m_countryBox->setItemText(0, tr("Plates: Armenia"));
     m_countryBox->setItemText(1, tr("Plates: Iran"));
-    m_countryBox->setItemText(2, tr("Plates: Armenia and Iran"));
-    m_countryBox->setToolTip(tr("Only plates of these countries are accepted as read. Others are listed as unknown format."));
+    m_countryBox->setToolTip(tr("Only plates of this country are accepted as read. Others are listed as unknown format. "
+                                "Stop the source to change the country."));
     m_languageBox->setToolTip(tr("Language"));
     m_thresholdBox->setPrefix(tr("Reading threshold: "));
     m_thresholdBox->setToolTip(tr("A plate is read in full only when every character is at least this sure. Characters below it "
@@ -294,7 +303,7 @@ void MainWindow::retranslate()
     m_platePhoto->setPlaceholder(tr("Plate photo"));
     m_vehiclePhoto->setPlaceholder(tr("Vehicle photo appears when a vehicle crosses the line"));
     m_search->setPlaceholderText(tr("Search stored plates"));
-    m_table->setHorizontalHeaderLabels({tr("Time"), tr("Plate"), tr("Country"), tr("Status")});
+    m_table->setHorizontalHeaderLabels({tr("Time"), tr("Plate"), tr("Country"), tr("Type"), tr("Status")});
 
     if (m_shown) {
         const ShownPassage shown = *m_shown;  // showPassage() replaces m_shown
@@ -314,7 +323,7 @@ void MainWindow::start()
     stop();
 
     const int choice = m_sourceBox->currentIndex();
-    const auto scene = sim::SyntheticScene::demo();
+    const auto scene = sim::SyntheticScene::demoOf(iranSelected() ? "IR" : "AM");
     const bool demo = demoSelected();
     m_demoRun = demo;
     std::unique_ptr<IFrameSource> source;
@@ -342,7 +351,7 @@ void MainWindow::start()
     m_detectorStatus = demo ? Text([] { return QString(); }) : prepareDetectors();
     const std::shared_ptr<IVehicleDetector> vehicleDetector = m_vehicleDetector;
     const std::shared_ptr<IPlateDetector> plateDetector = m_plateDetector;
-    const std::shared_ptr<IPlateReader> plateReader = chooseReader();
+    const std::shared_ptr<IPlateReader> plateReader = iranSelected() ? m_persianReader : m_latinReader;
 
     const QDir store(demo ? QDir(m_dataDirectory).filePath(QStringLiteral("demo")) : m_dataDirectory);
     const QString database = store.filePath(QStringLiteral("passages.db"));
@@ -412,9 +421,10 @@ void MainWindow::start()
 
     m_startButton->setEnabled(false);
     m_stopButton->setEnabled(true);
+    m_countryBox->setEnabled(false);
     if (demo)
         setStatus([] {
-            return tr("Synthetic demo: scripted plates of both countries, kept apart from real results. It shows no real accuracy.");
+            return tr("Synthetic demo: scripted plates, kept apart from real results. It shows no real accuracy.");
         });
     else
         setStatus(m_detectorStatus);
@@ -444,85 +454,78 @@ MainWindow::Text MainWindow::prepareDetectors()
         }
     }
     const auto vehicles = [provider = m_executionProvider] { return tr("YOLOX-S on %1").arg(provider); };
-    if (!m_plateDetector || !m_plateReader) {
-        const QString detector = findModel(QStringLiteral("yolo-v9-t-640-license-plates-end2end.onnx"));
-        const QString reader = findModel(QStringLiteral("cct_s_v2_global.onnx"));
-        const QString config = findModel(QStringLiteral("cct_s_v2_global_plate_config.yaml"));
-        if (detector.isEmpty() || reader.isEmpty() || config.isEmpty()) {
-            return [vehicles] {
-                return tr("Vehicles: %1. Plate models not found, so no plate is read. Run scripts/fetch-dependencies.sh.")
-                    .arg(vehicles());
-            };
+    const bool iran = iranSelected();
+    std::shared_ptr<IPlateReader>& plateReader = iran ? m_persianReader : m_latinReader;
+    try {
+        if (!m_plateDetector) {
+            const QString detector = findModel(QStringLiteral("yolo-v9-t-640-license-plates-end2end.onnx"));
+            if (!detector.isEmpty())
+                m_plateDetector = std::make_shared<YoloV9PlateDetector>(detector.toStdWString());
         }
-        try {
-            m_plateDetector = std::make_shared<YoloV9PlateDetector>(detector.toStdWString());
-            PlateFormatRegistry armenia;
-            armenia.add(armeniaPrivateFormat());
-            armenia.add(armeniaPrivateThreeDigitFormat());
-            std::vector<std::shared_ptr<IPlateReader>> readers{
-                std::make_shared<SlotPlateReader>(reader.toStdWString(), config.toStdWString())};
-            // The second reader is optional: without it the first one reads alone, as before.
-            const QString second = findModel(QStringLiteral("cct_s_v1_global.onnx"));
-            const QString secondConfig = findModel(QStringLiteral("cct_s_v1_global_plate_config.yaml"));
-            m_twoLatinReaders = !second.isEmpty() && !secondConfig.isEmpty();
-            if (m_twoLatinReaders)
-                readers.push_back(std::make_shared<SlotPlateReader>(second.toStdWString(), secondConfig.toStdWString()));
-            m_plateReader = std::make_shared<CombinedPlateReader>(std::move(readers), std::move(armenia));
-        } catch (const std::exception& error) {
-            m_plateDetector.reset();
-            m_plateReader.reset();
-            const QString reason = QString::fromUtf8(error.what());
-            return [vehicles, reason] {
-                return tr("Vehicles: %1. Plate models failed to load, so no plate is read: %2").arg(vehicles(), reason);
-            };
-        }
+        if (!plateReader)
+            plateReader = iran ? loadPersianReader() : loadLatinReader();
+    } catch (const std::exception& error) {
+        const QString reason = QString::fromUtf8(error.what());
+        return [vehicles, reason] {
+            return tr("Vehicles: %1. Plate models failed to load, so no plate is read: %2").arg(vehicles(), reason);
+        };
     }
-    if (!m_persianReader) {
-        const QString reader = findModel(QStringLiteral("platrix_ocr_crnn.onnx"));
-        const QString labels = findModel(QStringLiteral("platrix_ocr_crnn.labels.json"));
-        if (reader.isEmpty() || labels.isEmpty()) {
-            return [vehicles] {
-                return tr("Vehicles: %1. Plates: trial models. The Persian reader was not found, so Iranian plates are "
-                          "not read. Run scripts/fetch-dependencies.sh.")
-                    .arg(vehicles());
-            };
-        }
-        try {
-            PlateFormatRegistry iran;
-            iran.add(iranPrivateFormat());
-            std::vector<std::shared_ptr<IPlateReader>> readers;
-            // The character finder goes first, because it corrects a plate box that cuts a character.
-            const QString finder = findModel(QStringLiteral("iran_lpr_yolov8_640.onnx"));
-            const QString classes = findModel(QStringLiteral("iran_lpr_yolov8.classes.json"));
-            m_twoPersianReaders = !finder.isEmpty() && !classes.isEmpty();
-            if (m_twoPersianReaders)
-                readers.push_back(std::make_shared<PersianCharacterReader>(finder.toStdWString(), classes.toStdWString()));
-            readers.push_back(std::make_shared<CtcPlateReader>(reader.toStdWString(), labels.toStdWString()));
-            m_persianReader = std::make_shared<CombinedPlateReader>(std::move(readers), std::move(iran));
-        } catch (const std::exception& error) {
-            const QString reason = QString::fromUtf8(error.what());
-            return [vehicles, reason] {
-                return tr("Vehicles: %1. Plates: trial models. The Persian reader failed to load, so Iranian plates "
-                          "are not read: %2")
-                    .arg(vehicles(), reason);
-            };
-        }
-    }
-    if (m_twoLatinReaders && m_twoPersianReaders) {
+    if (!m_plateDetector || !plateReader) {
         return [vehicles] {
-            return tr("Vehicles: %1. Plates: trial models, two readers together for Armenia (Latin letters) and two for "
-                      "Iran (Persian letters).")
+            return tr("Vehicles: %1. Plate models not found, so no plate is read. Run scripts/fetch-dependencies.sh.")
                 .arg(vehicles());
         };
     }
-    return [vehicles] {
-        return tr("Vehicles: %1. Plates: trial models, Latin letters for Armenia and Persian letters for Iran.")
-            .arg(vehicles());
+    const auto country = [iran] { return iran ? tr("Plates: Iran") : tr("Plates: Armenia"); };
+    if (iran ? m_twoPersianReaders : m_twoLatinReaders) {
+        return [vehicles, country] {
+            return tr("Vehicles: %1. %2, trial models, two readers together.").arg(vehicles(), country());
+        };
+    }
+    return [vehicles, country] {
+        return tr("Vehicles: %1. %2, trial models, one reader. The second one was not found. Run scripts/fetch-dependencies.sh.")
+            .arg(vehicles(), country());
     };
 #else
     return [] { return tr("Built without ONNX Runtime, so no vehicles are detected. Run scripts/fetch-dependencies.sh and rebuild."); };
 #endif
 }
+
+#ifdef VPR_HAS_ONNX
+std::shared_ptr<IPlateReader> MainWindow::loadLatinReader()
+{
+    const QString reader = findModel(QStringLiteral("cct_s_v2_global.onnx"));
+    const QString config = findModel(QStringLiteral("cct_s_v2_global_plate_config.yaml"));
+    if (reader.isEmpty() || config.isEmpty())
+        return nullptr;
+    std::vector<std::shared_ptr<IPlateReader>> readers{
+        std::make_shared<SlotPlateReader>(reader.toStdWString(), config.toStdWString())};
+    // The second reader is optional: without it the first one reads alone.
+    const QString second = findModel(QStringLiteral("cct_s_v1_global.onnx"));
+    const QString secondConfig = findModel(QStringLiteral("cct_s_v1_global_plate_config.yaml"));
+    m_twoLatinReaders = !second.isEmpty() && !secondConfig.isEmpty();
+    if (m_twoLatinReaders)
+        readers.push_back(std::make_shared<SlotPlateReader>(second.toStdWString(), secondConfig.toStdWString()));
+    return std::make_shared<CombinedPlateReader>(std::move(readers), armeniaPlateFormats());
+}
+
+std::shared_ptr<IPlateReader> MainWindow::loadPersianReader()
+{
+    const QString reader = findModel(QStringLiteral("platrix_ocr_crnn.onnx"));
+    const QString labels = findModel(QStringLiteral("platrix_ocr_crnn.labels.json"));
+    if (reader.isEmpty() || labels.isEmpty())
+        return nullptr;
+    std::vector<std::shared_ptr<IPlateReader>> readers;
+    // The character finder goes first, because it corrects a plate box that cuts a character.
+    const QString finder = findModel(QStringLiteral("iran_lpr_yolov8_640.onnx"));
+    const QString classes = findModel(QStringLiteral("iran_lpr_yolov8.classes.json"));
+    m_twoPersianReaders = !finder.isEmpty() && !classes.isEmpty();
+    if (m_twoPersianReaders)
+        readers.push_back(std::make_shared<PersianCharacterReader>(finder.toStdWString(), classes.toStdWString()));
+    readers.push_back(std::make_shared<CtcPlateReader>(reader.toStdWString(), labels.toStdWString()));
+    return std::make_shared<CombinedPlateReader>(std::move(readers), iranPlateFormats());
+}
+#endif
 
 void MainWindow::stop()
 {
@@ -540,6 +543,7 @@ void MainWindow::stop()
     if (m_startButton) {
         m_startButton->setEnabled(true);
         m_stopButton->setEnabled(false);
+        m_countryBox->setEnabled(true);
     }
 }
 
@@ -556,7 +560,8 @@ void MainWindow::fillRow(int row, const ShownPassage& passage)
     m_table->setItem(row, 0, new QTableWidgetItem(time));
     m_table->setItem(row, 1, new QTableWidgetItem(leftToRight(passage.plate)));
     m_table->setItem(row, 2, new QTableWidgetItem(passage.country));
-    m_table->setItem(row, 3, new QTableWidgetItem(statusText(passage.status)));
+    m_table->setItem(row, 3, new QTableWidgetItem(kindText(passage.kind)));
+    m_table->setItem(row, 4, new QTableWidgetItem(statusText(passage.status)));
 }
 
 // Without search text the table lists this run, newest first. With it, the store of the chosen source.
@@ -583,6 +588,7 @@ void MainWindow::showRows()
         passage.stored = true;
         passage.plate = QString::fromStdString(row.displayText);
         passage.country = QString::fromStdString(row.countryCode);
+        passage.kind = row.kind;
         passage.status = row.status;
         passage.vehiclePath = QString::fromStdString(row.vehicleImagePath);
         m_searchResults.push_back(std::move(passage));
@@ -598,6 +604,7 @@ void MainWindow::addPassage(const PassageEvent& event)
     passage.time = QDateTime::currentDateTime();
     passage.plate = QString::fromStdString(event.displayText);
     passage.country = QString::fromStdString(event.countryCode);
+    passage.kind = event.kind;
     passage.status = event.status;
     // Kept small, a long run holds hundreds of these.
     const QImage vehicle = qt::toQImage(event.vehicleImage);
@@ -670,47 +677,38 @@ qt::SqlitePassageRepository& MainWindow::repository() const
 void MainWindow::applyReadingThreshold(double value)
 {
     settings().setValue(kThresholdKey, value);
-    if (m_readerSet)
-        m_readerSet->setMinCharacterConfidence(static_cast<float>(value));
     if (m_worker && !m_demoRun)  // the demo's scripted readings do not use the threshold
         QMetaObject::invokeMethod(m_worker.get(), [worker = m_worker.get(), value]() { worker->setMinReadingConfidence(value); },
                                   Qt::QueuedConnection);
 }
 
-std::shared_ptr<IPlateReader> MainWindow::chooseReader()
+bool MainWindow::iranSelected() const
 {
-    m_readerSet.reset();
-    // Armenia runs the Latin readers and Iran the Persian ones. Both countries run all of them and keep
-    // the reading that fits a plate format.
-    const int choice = m_countryBox->currentIndex();
-    if (choice == 0 || !m_persianReader)
-        return m_plateReader;
-    if (choice == 1 || !m_plateReader)
-        return m_persianReader;
-    m_readerSet = std::make_shared<PlateReaderSet>(std::vector<std::shared_ptr<IPlateReader>>{m_plateReader, m_persianReader},
-                                                   selectedFormats(), static_cast<float>(m_thresholdBox->value()));
-    return m_readerSet;
+    return m_countryBox->currentIndex() == 1;
+}
+
+void MainWindow::setCountry(const QString& code)
+{
+    if (code.compare(QStringLiteral("am"), Qt::CaseInsensitive) == 0)
+        m_countryBox->setCurrentIndex(0);
+    else if (code.compare(QStringLiteral("ir"), Qt::CaseInsensitive) == 0)
+        m_countryBox->setCurrentIndex(1);
 }
 
 PlateFormatRegistry MainWindow::selectedFormats() const
 {
-    PlateFormatRegistry formats;
-    const int choice = m_countryBox->currentIndex();
-    if (choice == 0 || choice == 2) {
-        formats.add(armeniaPrivateFormat());
-        formats.add(armeniaPrivateThreeDigitFormat());
-    }
-    if (choice == 1 || choice == 2)
-        formats.add(iranPrivateFormat());
-    return formats;
+    return iranSelected() ? iranPlateFormats() : armeniaPlateFormats();
 }
 
 void MainWindow::showCounters(const PassageCounters& counters)
 {
     m_counterValues = counters;
     // %L uses the digits of the chosen language.
+    QString read = QLocale().toString(static_cast<qlonglong>(counters.read));
+    if (counters.readPublic + counters.readTaxi > 0)
+        read = tr("%L1 (public %L2, taxi %L3)").arg(counters.read).arg(counters.readPublic).arg(counters.readTaxi);
     m_counters->setText(tr("Crossed %L1 | Read %L2 | Partly read %L3 | Unknown %L4 | No plate %L5 | Dropped frames %L6")
-                            .arg(counters.crossed).arg(counters.read).arg(counters.partlyRead)
+                            .arg(counters.crossed).arg(read).arg(counters.partlyRead)
                             .arg(counters.unknownFormat).arg(counters.notVisible).arg(m_dropped));
 }
 

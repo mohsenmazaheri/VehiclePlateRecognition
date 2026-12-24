@@ -243,13 +243,17 @@ void PassagePipeline::emitPassage(int trackId, VehicleState& state)
         event.plateText = vote->canonical;
         event.displayText = vote->display;
         event.countryCode = vote->countryCode;
+        event.kind = vote->kind;
         event.confidence = vote->confidence;
         ++m_counters.read;
+        m_counters.readPublic += vote->kind == PlateKind::Public ? 1 : 0;
+        m_counters.readTaxi += vote->kind == PlateKind::Taxi ? 1 : 0;
     } else if (vote && vote->partial) {
         event.status = PassageStatus::PartlyRead;
         event.plateText = vote->canonical;
         event.displayText = vote->display;
         event.countryCode = vote->countryCode;
+        event.kind = vote->kind;
         event.confidence = vote->confidence;
         ++m_counters.partlyRead;
     } else if (vote) {

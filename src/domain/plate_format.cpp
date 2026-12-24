@@ -49,11 +49,13 @@ std::string encodeUtf8(std::u32string_view text)
 }
 
 PatternPlateFormat::PatternPlateFormat(std::string countryCode, std::string pattern,
-                                       std::u32string letters, std::string displayTemplate)
+                                       std::u32string letters, std::string displayTemplate,
+                                       PlateKind kind)
     : m_country(std::move(countryCode))
     , m_pattern(std::move(pattern))
     , m_letters(std::move(letters))
     , m_template(std::move(displayTemplate))
+    , m_kind(kind)
 {
 }
 
@@ -142,7 +144,7 @@ std::optional<PlateMatch> PlateFormatRegistry::classify(std::string_view rawText
     const std::u32string canonical = normalize(rawText);
     for (const auto& format : m_formats) {
         if (format->matches(canonical))
-            return PlateMatch{format->countryCode(), encodeUtf8(canonical), format->display(canonical)};
+            return PlateMatch{format->countryCode(), encodeUtf8(canonical), format->display(canonical), format->kind()};
     }
     return std::nullopt;
 }
@@ -150,11 +152,16 @@ std::optional<PlateMatch> PlateFormatRegistry::classify(std::string_view rawText
 std::optional<PlateMatch> PlateFormatRegistry::classifyPartly(std::string_view rawText) const
 {
     const std::u32string canonical = normalize(rawText);
+    std::optional<PlateMatch> match;
     for (const auto& format : m_formats) {
-        if (format->matchesPartly(canonical))
-            return PlateMatch{format->countryCode(), encodeUtf8(canonical), format->display(canonical)};
+        if (!format->matchesPartly(canonical))
+            continue;
+        if (!match)
+            match = PlateMatch{format->countryCode(), encodeUtf8(canonical), format->display(canonical), format->kind()};
+        else if (match->kind != format->kind())
+            match->kind = PlateKind::Undetermined;
     }
-    return std::nullopt;
+    return match;
 }
 
 std::shared_ptr<const IPlateFormat> armeniaPrivateFormat()
@@ -183,12 +190,40 @@ std::shared_ptr<const IPlateFormat> iranPrivateFormat()
         "## # ### ##");
 }
 
-PlateFormatRegistry defaultPlateFormats()
+// Public and taxi plates have the layout of the private ones, and only their letter tells them apart.
+std::shared_ptr<const IPlateFormat> iranPublicFormat()
+{
+    return std::make_shared<PatternPlateFormat>("IR", "DDLDDDDD", U"ع", "## # ### ##", PlateKind::Public);
+}
+
+std::shared_ptr<const IPlateFormat> iranTaxiFormat()
+{
+    return std::make_shared<PatternPlateFormat>("IR", "DDLDDDDD", U"ت", "## # ### ##", PlateKind::Taxi);
+}
+
+PlateFormatRegistry armeniaPlateFormats()
 {
     PlateFormatRegistry registry;
     registry.add(armeniaPrivateFormat());
     registry.add(armeniaPrivateThreeDigitFormat());
+    return registry;
+}
+
+PlateFormatRegistry iranPlateFormats()
+{
+    PlateFormatRegistry registry;
     registry.add(iranPrivateFormat());
+    registry.add(iranPublicFormat());
+    registry.add(iranTaxiFormat());
+    return registry;
+}
+
+PlateFormatRegistry defaultPlateFormats()
+{
+    PlateFormatRegistry registry = armeniaPlateFormats();
+    const PlateFormatRegistry iran = iranPlateFormats();
+    for (const auto& format : iran.formats())
+        registry.add(format);
     return registry;
 }
 

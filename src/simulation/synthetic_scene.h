@@ -36,6 +36,8 @@ public:
 
     // Two lanes with Armenian and Iranian plates, and one vehicle with a hidden plate.
     [[nodiscard]] static std::shared_ptr<SyntheticScene> demo(int width = 960, int height = 540);
+    // The same road with plates of one country only, "AM" or "IR". Iran has a public and a taxi plate too.
+    [[nodiscard]] static std::shared_ptr<SyntheticScene> demoOf(const std::string& countryCode, int width = 960, int height = 540);
 
 private:
     int m_width;

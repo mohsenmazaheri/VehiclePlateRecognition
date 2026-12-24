@@ -6,6 +6,7 @@
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSqlRecord>
 #include <QUuid>
 #include <QVariant>
 
@@ -29,7 +30,11 @@ SqlitePassageRepository::SqlitePassageRepository(const QString& databasePath, QS
             " display TEXT NOT NULL,"
             " country TEXT NOT NULL,"
             " confidence REAL NOT NULL,"
-            " vehicle_photo TEXT NOT NULL)"));
+            " vehicle_photo TEXT NOT NULL,"
+            " kind INTEGER NOT NULL DEFAULT 0)"));
+        // Stores made before 24 December 2026 have no plate type. Their rows stay without one.
+        if (m_open && !db.record(QStringLiteral("passages")).contains(QStringLiteral("kind")))
+            m_open = query.exec(QStringLiteral("ALTER TABLE passages ADD COLUMN kind INTEGER NOT NULL DEFAULT 0"));
     }
 }
 
@@ -48,8 +53,8 @@ void SqlitePassageRepository::onPassage(const PassageEvent& event)
         return;
     QSqlQuery query(QSqlDatabase::database(m_connection, false));
     query.prepare(QStringLiteral(
-        "INSERT INTO passages (timestamp_ms, status, plate, display, country, confidence, vehicle_photo)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?)"));
+        "INSERT INTO passages (timestamp_ms, status, plate, display, country, confidence, vehicle_photo, kind)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?)"));
     query.addBindValue(static_cast<qint64>(event.timestampMs));
     query.addBindValue(static_cast<int>(event.status));
     query.addBindValue(QString::fromStdString(event.plateText));
@@ -59,6 +64,7 @@ void SqlitePassageRepository::onPassage(const PassageEvent& event)
     query.addBindValue(event.vehicleImage.empty()
                            ? QString()
                            : EvidenceSink::vehiclePhotoPath(m_evidenceDirectory, event));
+    query.addBindValue(static_cast<int>(event.kind));
     query.exec();
 }
 
@@ -69,7 +75,7 @@ std::vector<StoredPassage> SqlitePassageRepository::search(const PassageQuery& r
         return rows;
     QSqlQuery query(QSqlDatabase::database(m_connection, false));
     query.prepare(QStringLiteral(
-        "SELECT id, timestamp_ms, status, plate, display, country, confidence, vehicle_photo"
+        "SELECT id, timestamp_ms, status, plate, display, country, confidence, vehicle_photo, kind"
         " FROM passages WHERE plate LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?"));
     QString needle = QString::fromStdString(request.plateContains);
     needle.remove(QLatin1Char(' '));
@@ -90,6 +96,7 @@ std::vector<StoredPassage> SqlitePassageRepository::search(const PassageQuery& r
         row.countryCode = query.value(5).toString().toStdString();
         row.confidence = query.value(6).toFloat();
         row.vehicleImagePath = query.value(7).toString().toStdString();
+        row.kind = static_cast<PlateKind>(query.value(8).toInt());
         rows.push_back(std::move(row));
     }
     return rows;

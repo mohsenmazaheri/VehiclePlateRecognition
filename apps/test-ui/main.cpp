@@ -32,12 +32,15 @@ int main(int argc, char* argv[])
     const QCommandLineOption language(QStringLiteral("language"),
                                       QStringLiteral("Language of the window: en, fa or hy. The choice is remembered."),
                                       QStringLiteral("code"));
-    parser.addOptions({video, snapshot, seconds, dataDirectory, line, quitAtEnd, language});
+    const QCommandLineOption country(QStringLiteral("country"),
+                                     QStringLiteral("Country of the plates: am (the default) or ir."), QStringLiteral("code"));
+    parser.addOptions({video, snapshot, seconds, dataDirectory, line, quitAtEnd, language, country});
     parser.process(app);
 
     Language languages;
     languages.apply(parser.isSet(language) ? parser.value(language) : Language::preferred());
     MainWindow window(languages, parser.value(dataDirectory));
+    window.setCountry(parser.value(country));
     window.show();
 
     if (parser.isSet(line)) {

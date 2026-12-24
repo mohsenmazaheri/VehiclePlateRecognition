@@ -24,10 +24,6 @@ class QTableWidget;
 class QToolBar;
 class VideoView;
 
-namespace vpr {
-class PlateReaderSet;
-}
-
 namespace vpr::qt {
 class SqlitePassageRepository;
 }
@@ -43,6 +39,7 @@ public:
     void start();
     void stop();
     void startVideo(const QString& path);
+    void setCountry(const QString& code);  // "am" or "ir", others are ignored
     void setLine(double ax, double ay, double bx, double by);
 
 signals:
@@ -61,6 +58,7 @@ private:
         bool stored = false;
         QString plate;
         QString country;
+        vpr::PlateKind kind = vpr::PlateKind::Undetermined;
         vpr::PassageStatus status = vpr::PassageStatus::NotVisible;
         QImage vehicle;
         QImage platePicture;
@@ -80,7 +78,9 @@ private:
     Text prepareDetectors();
     [[nodiscard]] bool demoSelected() const;
     [[nodiscard]] vpr::qt::SqlitePassageRepository& repository() const;
-    [[nodiscard]] std::shared_ptr<vpr::IPlateReader> chooseReader();
+    [[nodiscard]] bool iranSelected() const;
+    [[nodiscard]] std::shared_ptr<vpr::IPlateReader> loadLatinReader();   // null when its model is missing
+    [[nodiscard]] std::shared_ptr<vpr::IPlateReader> loadPersianReader();
     void applyReadingThreshold(double value);
     [[nodiscard]] vpr::PlateFormatRegistry selectedFormats() const;
 
@@ -107,9 +107,8 @@ private:
     QString m_presetVideo;
     std::shared_ptr<vpr::IVehicleDetector> m_vehicleDetector;
     std::shared_ptr<vpr::IPlateDetector> m_plateDetector;
-    std::shared_ptr<vpr::IPlateReader> m_plateReader;    // Latin letters, Armenian plates
+    std::shared_ptr<vpr::IPlateReader> m_latinReader;    // Latin letters, Armenian plates
     std::shared_ptr<vpr::IPlateReader> m_persianReader;  // Persian letters, Iranian plates
-    std::shared_ptr<vpr::PlateReaderSet> m_readerSet;    // both readers, when both countries are chosen
     bool m_twoLatinReaders = false;
     bool m_twoPersianReaders = false;
     bool m_demoRun = false;

@@ -14,6 +14,7 @@ struct VoteResult {
     std::string canonical;
     std::string display;
     std::string countryCode;
+    PlateKind kind = PlateKind::Undetermined;
     float confidence = 0.0F;    // share of the vote weight that supports the winning characters
 };
 

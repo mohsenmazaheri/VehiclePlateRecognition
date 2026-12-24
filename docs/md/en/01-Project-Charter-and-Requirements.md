@@ -11,7 +11,7 @@ Build a real product: a cross platform C++ and Qt library that tracks vehicles i
 The architecture, tracker, line crossing, plate voting, storage, camera sources and test application work and pass automated tests on Windows with a synthetic scene. The synthetic detectors return scripted truth.
 - Vehicle detection runs with a pretrained YOLOX-S model on the CPU. GPU use is not connected yet.
 - Plates are found and read with two published trial models. On seven Yerevan videos, 229 vehicles crossed the line and 191 plates were read in a private Armenian format. Accuracy has not been measured, because no labelled test set exists yet. See section 11 of the architecture document.
-- Since 20 December 2026 a second trial reader, from the Platrix project, reads Persian digits and letters. Since the same day the reading threshold is 0.75 instead of 0.9, and characters read surely are kept in their places when others are unsure, so a passage can be partly read. Since 24 December 2026 two trial readers work together for each script, joined character by character, and a video file waits for the analysis instead of losing frames. On three Iranian road camera videos, 623 vehicles crossed the line, 394 plates were read in the private Iranian format and 27 partly. On the seven Yerevan videos, 242 crossed, 203 were read and 7 partly. The licences of the trial models are not settled for commercial use.
+- Since 20 December 2026 a second trial reader, from the Platrix project, reads Persian digits and letters. Since the same day the reading threshold is 0.75 instead of 0.9, and characters read surely are kept in their places when others are unsure, so a passage can be partly read. Since 24 December 2026 two trial readers work together for each script, joined character by character, and a video file waits for the analysis instead of losing frames. On three Iranian road camera videos, 623 vehicles crossed the line, 440 plates were read (394 private, 42 public, 4 taxi) and 30 partly. On the seven Yerevan videos, 242 crossed, 203 were read and 7 partly. The licences of the trial models are not settled for commercial use.
 - The code is public at github.com/mohsenmazaheri/VehiclePlateRecognition since 6 November 2026, without a licence for now.
 
 ## 3. Scope of version 1
@@ -19,6 +19,7 @@ The architecture, tracker, line crossing, plate voting, storage, camera sources 
 ### In scope
 
 - Standard private plates of Armenia and Iran.
+- Public (ع) and taxi (ت) plates of Iran, read and reported as types of their own since 24 December 2026.
 - Daylight with good light, city streets up to about 60 km/h, several lanes at once, a fixed phone camera.
 - Video file, webcam and RTSP stream as image sources.
 - Automatic use of a GPU when present, otherwise the CPU.
@@ -28,7 +29,8 @@ The architecture, tracker, line crossing, plate voting, storage, camera sources 
 
 - Night, rain, snow and heavily dirty plates.
 - Highway speeds above about 60 km/h.
-- Taxi, public transport, government and other plate types. These are reported as unknown and counted separately.
+- Armenian taxi and public transport plates, and government, military, temporary and other plate types of both countries. These are reported as unknown and counted separately.
+- Plates of both countries in one run. A vehicle that enters either country from abroad gets a temporary plate there, so one country is chosen at a time.
 - Vendor camera SDKs. The design allows them, but none is included.
 - A customer installation. The first pilot is a separate goal that follows version 1.
 

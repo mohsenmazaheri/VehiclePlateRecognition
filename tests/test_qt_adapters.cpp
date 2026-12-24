@@ -12,6 +12,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QtTest>
@@ -29,6 +31,7 @@ PassageEvent sampleEvent()
     event.plateText = "34AB567";
     event.displayText = "34 AB 567";
     event.countryCode = "AM";
+    event.kind = PlateKind::Private;
     event.confidence = 0.9F;
     event.vehicleImage = blankImage(40, 30);
     event.plateImage = blankImage(20, 10);
@@ -64,6 +67,7 @@ private slots:
         const QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
         QCOMPARE(json["plate"].toString(), QString("34AB567"));
         QCOMPARE(json["status"].toString(), QString("read"));
+        QCOMPARE(json["plateType"].toString(), QString("private"));
         QVERIFY(QFile::exists(QDir(dir.path()).filePath(json["vehiclePhoto"].toString())));
         QVERIFY(QFile::exists(QDir(dir.path()).filePath(json["platePhoto"].toString())));
     }
@@ -77,14 +81,45 @@ private slots:
         PassageEvent other = sampleEvent();
         other.plateText = encodeUtf8(U"12ب34567");
         other.countryCode = "IR";
+        other.kind = PlateKind::Taxi;
         repository.onPassage(other);
 
         QCOMPARE(repository.search({"", 10}).size(), std::size_t(2));
         const auto found = repository.search({"AB 5", 10});
         QCOMPARE(found.size(), std::size_t(1));
         QCOMPARE(found[0].plateText, std::string("34AB567"));
-        QCOMPARE(repository.search({encodeUtf8(U"ب"), 10}).size(), std::size_t(1));
+        const auto iranian = repository.search({encodeUtf8(U"ب"), 10});
+        QCOMPARE(iranian.size(), std::size_t(1));
+        QVERIFY(iranian[0].kind == PlateKind::Taxi);
         QCOMPARE(repository.search({"%", 10}).size(), std::size_t(0));  // a wildcard is plain text
+    }
+
+    void anOlderStoreGetsThePlateType()
+    {
+        QTemporaryDir dir;
+        const QString path = QDir(dir.path()).filePath("old.db");
+        {
+            QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "old");
+            db.setDatabaseName(path);
+            QVERIFY(db.open());
+            QSqlQuery query(db);
+            QVERIFY(query.exec("CREATE TABLE passages (id INTEGER PRIMARY KEY AUTOINCREMENT, timestamp_ms INTEGER NOT NULL,"
+                               " status INTEGER NOT NULL, plate TEXT NOT NULL, display TEXT NOT NULL, country TEXT NOT NULL,"
+                               " confidence REAL NOT NULL, vehicle_photo TEXT NOT NULL)"));
+            QVERIFY(query.exec("INSERT INTO passages VALUES (1, 1000, 0, '34AB567', '34 AB 567', 'AM', 0.9, '')"));
+        }
+        QSqlDatabase::removeDatabase("old");
+
+        for (int i = 0; i < 2; ++i) {  // opening it again must not add the column twice
+            qt::SqlitePassageRepository repository(path, dir.path());
+            QVERIFY(repository.isOpen());
+        }
+        qt::SqlitePassageRepository repository(path, dir.path());
+        repository.onPassage(sampleEvent());
+        const auto rows = repository.search({"34AB567", 10});  // newest first
+        QCOMPARE(rows.size(), std::size_t(2));
+        QVERIFY(rows[0].kind == PlateKind::Private);
+        QVERIFY(rows[1].kind == PlateKind::Undetermined);
     }
 
     void purgeRemovesRowsAndFiles()

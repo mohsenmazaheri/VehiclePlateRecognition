@@ -1,7 +1,6 @@
 #include "application/combined_plate_reader.h"
 #include "application/line_crossing.h"
 #include "application/passage_pipeline.h"
-#include "application/plate_reader_set.h"
 #include "application/plate_voter.h"
 #include "domain/plate_format.h"
 #include "infrastructure/tracking/byte_tracker.h"
@@ -102,17 +101,6 @@ private:
     std::optional<PlateReading> m_answer;
 };
 
-std::shared_ptr<IPlateReader> answers(const char* text, float confidence)
-{
-    return std::make_shared<AnswerReader>(PlateReading{text, confidence});
-}
-
-std::optional<PlateReading> readWith(std::vector<std::shared_ptr<IPlateReader>> readers, float minCharacter = 0.0F)
-{
-    PlateReaderSet set(std::move(readers), defaultPlateFormats(), minCharacter);
-    return set.read(blankImage(100, 30));
-}
-
 // Reads the same text everywhere, and widens the box it is given to `widened` when that is set.
 class WideningReader final : public IPlateReader {
 public:
@@ -180,7 +168,7 @@ private slots:
     {
         const auto formats = defaultPlateFormats();
         QVERIFY(!formats.classify("1234Z").has_value());                // Armenian public transport, yellow
-        QVERIFY(!formats.classify(encodeUtf8(U"12ت34567")).has_value()); // Iranian taxi letter
+        QVERIFY(!formats.classify(encodeUtf8(U"12ش34567")).has_value()); // Iranian military letter
         QVERIFY(!formats.classify("").has_value());
     }
 
@@ -598,59 +586,6 @@ private slots:
 
     // Several readers, one per script.
 
-    void theReadingThatFitsAFormatWinsOverAMoreConfidentOne()
-    {
-        // A Latin reader sure of a wrong text, a Persian reader less sure of an Iranian plate.
-        const auto reading = readWith({answers("12J34567", 0.97F), answers(encodeUtf8(U"12ج34567").c_str(), 0.92F)});
-        QVERIFY(reading);
-        QCOMPARE(reading->text, encodeUtf8(U"12ج34567"));
-    }
-
-    void aCertainForeignPlateIsNotReplacedByAWeakerReading()
-    {
-        // Two Latin readers agree on a foreign plate, and a Persian reader sees an Iranian one in it.
-        const PlateFormatRegistry formats = defaultPlateFormats();
-        const auto persian = answers(encodeUtf8(U"12ب34567").c_str(), 0.9F);
-        const auto two = std::make_shared<CombinedPlateReader>(
-            std::vector<std::shared_ptr<IPlateReader>>{answers("XY123ZW", 1.0F), answers("XY123ZW", 1.0F)}, formats);
-        QCOMPARE(readWith({two, persian}, 0.75F)->text, std::string("XY123ZW"));
-        // One Latin reader alone is not enough, however sure it is.
-        const auto one = std::make_shared<CombinedPlateReader>(
-            std::vector<std::shared_ptr<IPlateReader>>{answers("XY123ZW", 1.0F)}, formats);
-        QCOMPARE(readWith({one, persian}, 0.75F)->text, encodeUtf8(U"12ب34567"));
-    }
-
-    void anArmenianPlateReadByTheLatinReaderIsKept()
-    {
-        // The Persian reader turns Latin letters into something that fits no format.
-        const auto reading = readWith({answers("21QA308", 0.95F), answers(encodeUtf8(U"21ب308").c_str(), 0.6F)});
-        QVERIFY(reading);
-        QCOMPARE(reading->text, std::string("21QA308"));
-    }
-
-    void amongFittingReadingsTheMostConfidentWins()
-    {
-        const auto reading = readWith({answers("21QA308", 0.91F), answers("21QA309", 0.98F)});
-        QVERIFY(reading);
-        QCOMPARE(reading->text, std::string("21QA309"));
-    }
-
-    void withoutAFittingReadingTheMostConfidentIsReturned()
-    {
-        const auto reading = readWith({answers("ABC", 0.7F), answers("XYZ12", 0.8F)});
-        QVERIFY(reading);
-        QCOMPARE(reading->text, std::string("XYZ12"));
-    }
-
-    void readersWithoutAnAnswerAreSkipped()
-    {
-        auto nothing = std::make_shared<AnswerReader>(std::nullopt);
-        QVERIFY(!readWith({nothing, nothing}));
-        const auto reading = readWith({nothing, answers("21QA308", 0.9F)});
-        QVERIFY(reading);
-        QCOMPARE(reading->text, std::string("21QA308"));
-    }
-
     void sureCharactersStayInTheirPlaces()
     {
         const auto kept = keepSureCharacters(scored(U"34AB567", {2}), 0.75F, defaultPlateFormats());
@@ -760,23 +695,6 @@ private slots:
         QCOMPARE(pipeline.counters().partlyRead, 1L);
     }
 
-    void theReaderWithFewerUnknownCharactersWins()
-    {
-        auto oneUnsure = std::make_shared<AnswerReader>(scored(U"34AB567", {2}, 0.8F));
-        auto twoUnsure = std::make_shared<AnswerReader>(scored(U"12ب34567", {2, 3}, 0.99F));
-        const auto reading = readWith({twoUnsure, oneUnsure}, 0.75F);
-        QVERIFY(reading.has_value());
-        QCOMPARE(reading->text, std::string("34AB567"));
-    }
-
-    void aSureFittingReadingWinsOverAPartialOne()
-    {
-        auto partial = std::make_shared<AnswerReader>(scored(U"34AB567", {2}, 0.99F));
-        const auto reading = readWith({partial, answers("56CD789", 0.8F)}, 0.75F);
-        QVERIFY(reading.has_value());
-        QCOMPARE(reading->text, std::string("56CD789"));
-    }
-
     void theThresholdCanChangeWhileRunning()
     {
         auto plates = std::make_shared<ScriptedPlates>();
@@ -801,32 +719,62 @@ private slots:
         QCOMPARE(sink->events[0].plateText, std::string("34AB567"));
     }
 
-    void theReaderSetThresholdCanChange()
+    void publicAndTaxiPlatesOfIranAreTypesOfTheirOwn()
     {
-        auto partial = std::make_shared<AnswerReader>(scored(U"34AB567", {2}, 0.99F));
-        PlateReaderSet set({partial, answers("56CD789", 0.5F)}, defaultPlateFormats(), 0.75F);
-        QCOMPARE(set.read(blankImage(100, 30))->text, std::string("34AB567"));  // fewer unknown characters
-        set.setMinCharacterConfidence(0.3F);
-        // Both readings are now sure and fit, and the more confident one wins.
-        QCOMPARE(set.read(blankImage(100, 30))->text, std::string("56CD789"));
+        const PlateFormatRegistry formats = defaultPlateFormats();
+        const auto kindOf = [&](const std::u32string& text) { return formats.classify(encodeUtf8(text))->kind; };
+        QVERIFY(kindOf(U"12ب34567") == PlateKind::Private);
+        QVERIFY(kindOf(U"12ع34567") == PlateKind::Public);
+        QVERIFY(kindOf(U"12ت34567") == PlateKind::Taxi);
+        QVERIFY(kindOf(U"34AB567") == PlateKind::Private);
+        QCOMPARE(formats.classify(encodeUtf8(U"12ع34567"))->countryCode, std::string("IR"));
+        // The letter tells the type, so without it the type is not known.
+        QVERIFY(formats.classifyPartly(encodeUtf8(U"12?34567"))->kind == PlateKind::Undetermined);
+        QVERIFY(formats.classifyPartly(encodeUtf8(U"12ت34?67"))->kind == PlateKind::Taxi);
+        QVERIFY(formats.classifyPartly("34?B567")->kind == PlateKind::Private);
+    }
+
+    void eachCountryHasItsOwnFormats()
+    {
+        QVERIFY(armeniaPlateFormats().classify("34AB567"));
+        QVERIFY(!armeniaPlateFormats().classify(encodeUtf8(U"12ع34567")));
+        QVERIFY(iranPlateFormats().classify(encodeUtf8(U"12ع34567")));
+        QVERIFY(!iranPlateFormats().classify("34AB567"));
+    }
+
+    void thePlateTypeReachesTheEventAndTheCounters()
+    {
+        PassageCounters counters;
+        const auto sink = runScene(sim::SyntheticScene::demoOf("IR"), 0.0, &counters);
+        QCOMPARE(counters.read, long(4));
+        QCOMPARE(counters.readPublic, long(1));
+        QCOMPARE(counters.readTaxi, long(1));
+        QCOMPARE(counters.unknownFormat, long(0));
+        std::map<std::string, PlateKind> kinds;
+        for (const PassageEvent& event : sink->events)
+            kinds[event.plateText] = event.kind;
+        QVERIFY(kinds.at(encodeUtf8(U"12ب34567")) == PlateKind::Private);
+        QVERIFY(kinds.at(encodeUtf8(U"77ع12313")) == PlateKind::Public);
+        QVERIFY(kinds.at(encodeUtf8(U"12ت34567")) == PlateKind::Taxi);
+        QVERIFY(kinds.at("") == PlateKind::Undetermined);  // the vehicle without a visible plate
     }
 
     void aPlateOfAnotherTypeKeepsItsTextWhenOneCharacterIsUnsure()
     {
         const PlateFormatRegistry formats = defaultPlateFormats();
-        const std::u32string text = U"12ع34567";  // no private plate has this letter
+        const std::u32string text = U"12ش34567";  // a military plate, which no format covers
         const auto marked = markUnsureCharacter(scored(text, {5}), 0.75F);
         QVERIFY(marked);
-        QCOMPARE(marked->text, encodeUtf8(U"12ع34?67"));
+        QCOMPARE(marked->text, encodeUtf8(U"12ش34?67"));
         QVERIFY(!markUnsureCharacter(scored(text, {4, 5}), 0.75F));
-        QVERIFY(!markUnsureCharacter(scored(U"12ع", {1}), 0.75F));
+        QVERIFY(!markUnsureCharacter(scored(U"12ش", {1}), 0.75F));
 
         PlateVoter voter(&formats);
         voter.add(*marked);
         auto result = voter.result();
         QVERIFY(result);
         QVERIFY(!result->valid && !result->partial);
-        QCOMPARE(result->canonical, encodeUtf8(U"12ع34?67"));
+        QCOMPARE(result->canonical, encodeUtf8(U"12ش34?67"));
         // Another frame knows the missing character.
         voter.add(*markUnsureCharacter(scored(text, {0}), 0.75F));
         result = voter.result();
@@ -898,10 +846,10 @@ private slots:
 
     void aPlateOfAnotherTypeIsNotBentIntoAFormat()
     {
-        // Both readers are sure of a letter that private plates do not use.
-        const auto joined = combineReadings({scored(U"12ع34567", {}), scored(U"12ع34567", {}, 0.9F)}, defaultPlateFormats());
+        // Both readers are sure of a letter that no format uses.
+        const auto joined = combineReadings({scored(U"12ش34567", {}), scored(U"12ش34567", {}, 0.9F)}, defaultPlateFormats());
         QVERIFY(joined);
-        QCOMPARE(joined->text, encodeUtf8(U"12ع34567"));
+        QCOMPARE(joined->text, encodeUtf8(U"12ش34567"));
         QVERIFY(joined->confidence > 0.9F);
         QVERIFY(!defaultPlateFormats().classify(joined->text));
     }
@@ -1027,11 +975,6 @@ private slots:
         }
     }
 
-    void aSetNeedsReaders()
-    {
-        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, PlateReaderSet({}, defaultPlateFormats()));
-        QVERIFY_THROWS_EXCEPTION(std::invalid_argument, PlateReaderSet({nullptr}, defaultPlateFormats()));
-    }
 };
 
 QTEST_APPLESS_MAIN(TestCore)
