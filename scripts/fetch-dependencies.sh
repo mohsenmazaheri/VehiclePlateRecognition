@@ -28,7 +28,11 @@ fetch() { # url target sha256
     local url="$1" target="$2" sha="$3"
     if [[ ! -f "$target" ]]; then
         mkdir -p "$(dirname "$target")"
-        curl --fail --location --silent --show-error --output "$target.part" "$url"
+        # A server that is busy for a moment must not fail the whole run, so it is asked again, with
+        # longer and longer waits. The ::error:: line shows in GitHub Actions which file it was.
+        curl --fail --location --silent --show-error --retry 5 --retry-all-errors \
+             --output "$target.part" "$url" \
+            || { echo "::error::Download failed: $url"; rm -f "$target.part"; exit 1; }
         mv "$target.part" "$target"
     fi
     if [[ -n "$sha" ]]; then
