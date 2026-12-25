@@ -60,11 +60,11 @@ std::shared_ptr<SyntheticScene> SyntheticScene::demo(int width, int height)
     const std::string iranA = encodeUtf8(U"12ب۳۴۵۶۷");
     const std::string iranB = encodeUtf8(U"77م۱۲۳۱۳");
     return std::make_shared<SyntheticScene>(width, height, std::vector<SceneVehicle>{
-        {"34AB567", 0, 0.20, 0.00030, true},
-        {iranA, 1500, 0.60, 0.00034, true},
-        {"70XY123", 4000, 0.20, 0.00028, true},
-        {iranB, 5200, 0.60, 0.00030, true},
-        {"05KM909", 8000, 0.40, 0.00036, false},
+        {"34AB567", 0, 0.20, 0.00030, true, VehicleColour::Blue},
+        {iranA, 1500, 0.60, 0.00034, true, VehicleColour::White},
+        {"70XY123", 4000, 0.20, 0.00028, true, VehicleColour::Red, true},
+        {iranB, 5200, 0.60, 0.00030, true, VehicleColour::Yellow},
+        {"05KM909", 8000, 0.40, 0.00036, false, VehicleColour::Black},
     });
 }
 
@@ -76,6 +76,10 @@ std::shared_ptr<SyntheticScene> SyntheticScene::demoOf(const std::string& countr
     std::vector<SceneVehicle> vehicles = demo(width, height)->vehicles();
     for (std::size_t i = 0; i < plates.size(); ++i)
         vehicles[i].plate = plates[i];
+    if (countryCode == "IR") {  // there the heavy one is the one with the public plate
+        vehicles[1].heavy = true;
+        vehicles[2].heavy = false;
+    }
     return std::make_shared<SyntheticScene>(width, height, std::move(vehicles));
 }
 
@@ -83,7 +87,7 @@ std::vector<Detection> SimVehicleDetector::detect(const Image& frame)
 {
     std::vector<Detection> out;
     for (const VehiclePose& pose : m_scene->posesAt(frame.timestampMs))
-        out.push_back({pose.box, 0.9F});
+        out.push_back({pose.box, 0.9F, pose.vehicle->heavy ? VehicleClassScores{0.0F, 0.0F, 0.0F, 0.9F} : VehicleClassScores{0.9F}});
     return out;
 }
 
@@ -96,6 +100,18 @@ std::vector<Detection> SimPlateDetector::detect(const Image& vehicleCrop)
     const RectF box{pose->plateBox.x - vehicleCrop.originX, pose->plateBox.y - vehicleCrop.originY,
                     pose->plateBox.w, pose->plateBox.h};
     return {Detection{box, 0.9F}};
+}
+
+VehicleLook SimVehicleClassifier::classify(const Image& vehicle, double /*colourStrength*/)
+{
+    VehicleLook look;
+    const auto poses = m_scene->posesAt(vehicle.timestampMs);
+    if (const VehiclePose* pose = poseContaining(poses, vehicle)) {
+        look.heavy = pose->vehicle->heavy ? 0.99F : 0.01F;
+        if (pose->vehicle->colour != VehicleColour::Undetermined)
+            look.colours[static_cast<std::size_t>(pose->vehicle->colour) - 1] = 1.0F;
+    }
+    return look;
 }
 
 SimPlateReader::SimPlateReader(std::shared_ptr<const SyntheticScene> scene, double errorRate, unsigned seed)

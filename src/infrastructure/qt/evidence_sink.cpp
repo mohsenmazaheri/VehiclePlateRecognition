@@ -33,6 +33,31 @@ const char* plateKindName(PlateKind kind)
     return "";
 }
 
+const char* vehicleTypeName(VehicleType type)
+{
+    switch (type) {
+    case VehicleType::Undetermined: return "";
+    case VehicleType::Light: return "light";
+    case VehicleType::Heavy: return "heavy";
+    }
+    return "";
+}
+
+const char* vehicleColourName(VehicleColour colour)
+{
+    switch (colour) {
+    case VehicleColour::Undetermined: return "";
+    case VehicleColour::White: return "white";
+    case VehicleColour::Gray: return "gray";
+    case VehicleColour::Yellow: return "yellow";
+    case VehicleColour::Red: return "red";
+    case VehicleColour::Green: return "green";
+    case VehicleColour::Blue: return "blue";
+    case VehicleColour::Black: return "black";
+    }
+    return "";
+}
+
 EvidenceSink::EvidenceSink(QString directory) : m_directory(std::move(directory))
 {
     QDir().mkpath(m_directory);
@@ -65,6 +90,8 @@ void EvidenceSink::onPassage(const PassageEvent& event)
     json[QStringLiteral("plateType")] = QString::fromLatin1(plateKindName(event.kind));
     json[QStringLiteral("confidence")] = static_cast<double>(event.confidence);
 
+    json[QStringLiteral("vehicleType")] = QString::fromLatin1(vehicleTypeName(event.vehicleType));
+    json[QStringLiteral("vehicleColour")] = QString::fromLatin1(vehicleColourName(event.vehicleColour));
     if (event.speedKmh)  // approximate, so whole numbers
         json[QStringLiteral("speedKmh")] = std::round(*event.speedKmh);
 

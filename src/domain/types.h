@@ -15,9 +15,18 @@ struct Frame {
     std::int64_t index = 0;
 };
 
+// How strongly a detector sees each class of vehicle, from 0. All 0 when it does not tell them apart.
+struct VehicleClassScores {
+    float car = 0.0F;
+    float motorcycle = 0.0F;
+    float bus = 0.0F;
+    float truck = 0.0F;
+};
+
 struct Detection {
     RectF box;
     float confidence = 0.0F;
+    VehicleClassScores classes = {};  // vehicles only
 };
 
 struct Track {
@@ -27,6 +36,7 @@ struct Track {
     // Bottom centre of the very first box. A track is reported only after a few detections, and a fast
     // vehicle can pass the line before that, so the crossing is measured from here.
     std::optional<PointF> start = std::nullopt;
+    VehicleClassScores classes = {};  // in this frame
 };
 
 struct TrackUpdate {
@@ -61,6 +71,15 @@ enum class PlateKind {
     Taxi           // Iran, letter ت
 };
 
+// Stored as numbers, so new values go at the end.
+enum class VehicleType {
+    Undetermined,  // the picture was not clear enough, or no model looked at it
+    Light,         // cars, vans, pickups and motorcycles
+    Heavy          // trucks and buses, minibuses too
+};
+
+enum class VehicleColour { Undetermined, White, Gray, Yellow, Red, Green, Blue, Black };  // silver counts as gray
+
 enum class CrossingDirection { Forward, Backward };
 
 struct PassageEvent {
@@ -74,6 +93,8 @@ struct PassageEvent {
     PlateKind kind = PlateKind::Undetermined;
     float confidence = 0.0F;
     std::optional<double> speedKmh;  // approximate, empty when not measured
+    VehicleType vehicleType = VehicleType::Undetermined;
+    VehicleColour vehicleColour = VehicleColour::Undetermined;
     Image vehicleImage;
     Image plateImage;
 };

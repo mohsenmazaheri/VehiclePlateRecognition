@@ -63,6 +63,8 @@ private:
         vpr::PlateKind kind = vpr::PlateKind::Undetermined;
         vpr::PassageStatus status = vpr::PassageStatus::NotVisible;
         std::optional<double> speedKmh;
+        vpr::VehicleType vehicleType = vpr::VehicleType::Undetermined;
+        vpr::VehicleColour vehicleColour = vpr::VehicleColour::Undetermined;
         QImage vehicle;
         QImage platePicture;
         QString vehiclePath;
@@ -103,7 +105,7 @@ private:
     QLineEdit* m_search = nullptr;
     QTableWidget* m_table = nullptr;
     QLabel* m_plateText = nullptr;
-    QLabel* m_speedText = nullptr;
+    QLabel* m_vehicleText = nullptr;  // type, colour and speed
     ImageBox* m_platePhoto = nullptr;
     ImageBox* m_vehiclePhoto = nullptr;
     QLabel* m_counters = nullptr;
@@ -117,6 +119,7 @@ private:
     std::shared_ptr<vpr::IPlateDetector> m_plateDetector;
     std::shared_ptr<vpr::IPlateReader> m_latinReader;    // Latin letters, Armenian plates
     std::shared_ptr<vpr::IPlateReader> m_persianReader;  // Persian letters, Iranian plates
+    std::shared_ptr<vpr::IVehicleClassifier> m_vehicleClassifier;  // null when its model is missing
     bool m_twoLatinReaders = false;
     bool m_twoPersianReaders = false;
     bool m_demoRun = false;

@@ -11,6 +11,8 @@ struct DecodeOptions {
     float scoreThreshold = 0.1F;  // low on purpose: the tracker needs weak boxes to hold a vehicle
     float nmsThreshold = 0.45F;
     std::vector<int> classes;     // classes to keep, merged into one group
+    // Where the score of each of these classes goes in Detection::classes. Empty: not kept.
+    std::vector<float VehicleClassScores::*> scores = {};
 };
 
 // Fills `tensor` with 3 x height x width floats: BGR, 0 to 255, padded with 114 on the right and

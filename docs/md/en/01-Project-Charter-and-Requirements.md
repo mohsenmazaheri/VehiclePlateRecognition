@@ -23,6 +23,7 @@ The architecture, tracker, line crossing, plate voting, storage, camera sources 
 - Daylight with good light, city streets up to about 60 km/h, several lanes at once, a fixed phone camera.
 - Video file, webcam and RTSP stream as image sources.
 - Approximate speed of each vehicle, for a camera whose view angle is known. For information only, not for speed enforcement.
+- Type of each vehicle, light or heavy, and its colour. Estimates, left empty when they are not clear.
 - Automatic use of a GPU when present, otherwise the CPU.
 - Windows and Linux.
 
@@ -76,6 +77,7 @@ Values marked as proposed were suggested during planning and are the working ass
 | F12 | Store events in a local database, searchable in the application | Done |
 | F13 | Delete stored events and photos after a set period | Done, 30 days in the test application |
 | F14 | Approximate speed of each vehicle from the movement of its plate, off by default | Done. Checked against the wheels of four vehicles in Yerevan. Not checked on Iranian footage, because the view angle of those cameras is not known |
+| F15 | Type of each vehicle, light or heavy, and its colour | Done. Compared with types and colours judged by eye, see section 12.5 of the architecture document. Not a measured accuracy |
 
 ## 7. Non functional requirements
 

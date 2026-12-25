@@ -51,6 +51,56 @@
         <translation>تاکسی</translation>
     </message>
     <message>
+        <source>Light</source>
+        <comment>type of vehicle: cars, vans, pickups and motorcycles</comment>
+        <translation>سبک</translation>
+    </message>
+    <message>
+        <source>Heavy</source>
+        <comment>type of vehicle: trucks and buses</comment>
+        <translation>سنگین</translation>
+    </message>
+    <message>
+        <source>White</source>
+        <comment>colour of vehicle</comment>
+        <translation>سفید</translation>
+    </message>
+    <message>
+        <source>Gray</source>
+        <comment>colour of vehicle, silver too</comment>
+        <translation>خاکستری</translation>
+    </message>
+    <message>
+        <source>Yellow</source>
+        <comment>colour of vehicle</comment>
+        <translation>زرد</translation>
+    </message>
+    <message>
+        <source>Red</source>
+        <comment>colour of vehicle</comment>
+        <translation>قرمز</translation>
+    </message>
+    <message>
+        <source>Green</source>
+        <comment>colour of vehicle</comment>
+        <translation>سبز</translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <comment>colour of vehicle</comment>
+        <translation>آبی</translation>
+    </message>
+    <message>
+        <source>Black</source>
+        <comment>colour of vehicle</comment>
+        <translation>مشکی</translation>
+    </message>
+    <message>
+        <source>, </source>
+        <comment>between the type and the colour of a vehicle</comment>
+        <translation>، </translation>
+    </message>
+    <message>
         <source>Vehicle Plate Recognition: test tool</source>
         <translation>پلاک‌خوان خودرو: برنامه آزمایشی</translation>
     </message>
@@ -127,6 +177,10 @@
         <translation>نوع</translation>
     </message>
     <message>
+        <source>Vehicle</source>
+        <translation>خودرو</translation>
+    </message>
+    <message>
         <source>No passage yet</source>
         <translation>هنوز عبوری نیست</translation>
     </message>
@@ -161,6 +215,10 @@
     <message>
         <source>Synthetic demo: scripted plates, kept apart from real results. It shows no real accuracy.</source>
         <translation>دموی مصنوعی: پلاک‌های ازپیش‌نوشته، جدا از نتایج واقعی. دقت واقعی را نشان نمی‌دهد.</translation>
+    </message>
+    <message>
+        <source>%1, without type and colour because that model is missing</source>
+        <translation>%1، بدون نوع و رنگ خودرو، چون مدل آن پیدا نشد</translation>
     </message>
     <message>
         <source>Vehicles: %1. %2, trial models, two readers together.</source>

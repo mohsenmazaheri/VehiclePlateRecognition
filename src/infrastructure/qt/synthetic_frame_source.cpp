@@ -9,6 +9,25 @@
 
 namespace vpr::qt {
 
+namespace {
+
+QColor paintOf(VehicleColour colour)
+{
+    switch (colour) {
+    case VehicleColour::White: return {235, 235, 235};
+    case VehicleColour::Gray: return {140, 140, 145};
+    case VehicleColour::Yellow: return {225, 185, 40};
+    case VehicleColour::Red: return {175, 40, 40};
+    case VehicleColour::Green: return {40, 120, 70};
+    case VehicleColour::Black: return {25, 25, 28};
+    case VehicleColour::Undetermined:
+    case VehicleColour::Blue: break;
+    }
+    return {40, 90, 150};
+}
+
+} // namespace
+
 SyntheticFrameSource::SyntheticFrameSource(std::shared_ptr<const sim::SyntheticScene> scene, int frameStepMs,
                                            int timerIntervalMs, QObject* parent)
     : QObject(parent), m_scene(std::move(scene)), m_frameStepMs(frameStepMs), m_timer(this)
@@ -51,7 +70,7 @@ void SyntheticFrameSource::tick()
     for (const sim::VehiclePose& pose : m_scene->posesAt(ms)) {
         const QRectF body(pose.box.x, pose.box.y, pose.box.w, pose.box.h);
         painter.setPen(Qt::NoPen);
-        painter.setBrush(QColor(40, 90, 150));
+        painter.setBrush(paintOf(pose.vehicle->colour));
         painter.drawRoundedRect(body, 12, 12);
         painter.setBrush(QColor(170, 205, 230));
         painter.drawRect(QRectF(body.x() + body.width() * 0.15, body.y() + body.height() * 0.15,

@@ -20,5 +20,7 @@ private:
 
 [[nodiscard]] const char* statusName(PassageStatus status);
 [[nodiscard]] const char* plateKindName(PlateKind kind);  // empty when undetermined
+[[nodiscard]] const char* vehicleTypeName(VehicleType type);  // these two as well
+[[nodiscard]] const char* vehicleColourName(VehicleColour colour);
 
 } // namespace vpr::qt

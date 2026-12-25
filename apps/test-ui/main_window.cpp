@@ -15,6 +15,7 @@
 
 #ifdef VPR_HAS_ONNX
 #include "infrastructure/onnx/plate_models.h"
+#include "infrastructure/onnx/vehicle_attributes.h"
 #include "infrastructure/onnx/yolox_detector.h"
 #endif
 
@@ -112,8 +113,9 @@ constexpr double kDefaultCameraAngle = 36.0;
 const QString kSpeedKey = QStringLiteral("speed");
 const QString kCameraAngleKey = QStringLiteral("cameraAngle");
 
-constexpr int kSpeedColumn = 4;
-constexpr int kStatusColumn = 5;
+constexpr int kVehicleColumn = 4;
+constexpr int kSpeedColumn = 5;
+constexpr int kStatusColumn = 6;
 
 QSettings settings()
 {
@@ -145,6 +147,39 @@ QString kindText(PlateKind kind)
     case PlateKind::Taxi: return MainWindow::tr("Taxi", "type of plate");
     }
     return {};
+}
+
+QString vehicleTypeText(VehicleType type)
+{
+    switch (type) {
+    case VehicleType::Undetermined: return {};
+    case VehicleType::Light: return MainWindow::tr("Light", "type of vehicle: cars, vans, pickups and motorcycles");
+    case VehicleType::Heavy: return MainWindow::tr("Heavy", "type of vehicle: trucks and buses");
+    }
+    return {};
+}
+
+QString vehicleColourText(VehicleColour colour)
+{
+    switch (colour) {
+    case VehicleColour::Undetermined: return {};
+    case VehicleColour::White: return MainWindow::tr("White", "colour of vehicle");
+    case VehicleColour::Gray: return MainWindow::tr("Gray", "colour of vehicle, silver too");
+    case VehicleColour::Yellow: return MainWindow::tr("Yellow", "colour of vehicle");
+    case VehicleColour::Red: return MainWindow::tr("Red", "colour of vehicle");
+    case VehicleColour::Green: return MainWindow::tr("Green", "colour of vehicle");
+    case VehicleColour::Blue: return MainWindow::tr("Blue", "colour of vehicle");
+    case VehicleColour::Black: return MainWindow::tr("Black", "colour of vehicle");
+    }
+    return {};
+}
+
+// "Light, White". What is undetermined is left out.
+QString vehicleText(VehicleType type, VehicleColour colour)
+{
+    QStringList parts{vehicleTypeText(type), vehicleColourText(colour)};
+    parts.removeAll(QString());
+    return parts.join(MainWindow::tr(", ", "between the type and the colour of a vehicle"));
 }
 
 #ifdef VPR_HAS_ONNX
@@ -243,18 +278,18 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
     m_plateText->setFont(plateFont);
     m_plateText->setAlignment(Qt::AlignCenter);
     m_plateText->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_speedText = new QLabel(this);
-    QFont speedFont = m_speedText->font();
-    speedFont.setPointSizeF(speedFont.pointSizeF() * 1.3);
-    m_speedText->setFont(speedFont);
-    m_speedText->setAlignment(Qt::AlignCenter);
+    m_vehicleText = new QLabel(this);
+    QFont vehicleFont = m_vehicleText->font();
+    vehicleFont.setPointSizeF(vehicleFont.pointSizeF() * 1.3);
+    m_vehicleText->setFont(vehicleFont);
+    m_vehicleText->setAlignment(Qt::AlignCenter);
     m_platePhoto = new ImageBox(QString(), this);
     m_platePhoto->setFixedHeight(70);
     m_vehiclePhoto = new ImageBox(QString(), this);
     m_vehiclePhoto->setMinimumHeight(200);
     m_search = new QLineEdit(this);
     m_search->setClearButtonEnabled(true);
-    m_table = new QTableWidget(0, 6, this);
+    m_table = new QTableWidget(0, 7, this);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_table->horizontalHeader()->setStretchLastSection(true);  // the plate is always shown whole
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -267,7 +302,7 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
     auto* side = new QWidget(this);
     auto* sideLayout = new QVBoxLayout(side);
     sideLayout->addWidget(m_plateText);
-    sideLayout->addWidget(m_speedText);
+    sideLayout->addWidget(m_vehicleText);
     sideLayout->addWidget(m_platePhoto);
     sideLayout->addWidget(m_vehiclePhoto, 2);
     sideLayout->addWidget(m_search);
@@ -279,7 +314,7 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
     splitter->addWidget(side);
     splitter->setStretchFactor(0, 3);
     splitter->setStretchFactor(1, 2);
-    splitter->setSizes({780, 420});  // wide enough for every column of the table
+    splitter->setSizes({720, 480});  // wide enough for every column of the table
     setCentralWidget(splitter);
 
     connect(m_startButton, &QPushButton::clicked, this, &MainWindow::start);
@@ -350,14 +385,14 @@ void MainWindow::retranslate()
     m_platePhoto->setPlaceholder(tr("Plate photo"));
     m_vehiclePhoto->setPlaceholder(tr("Vehicle photo appears when a vehicle crosses the line"));
     m_search->setPlaceholderText(tr("Search stored plates"));
-    m_table->setHorizontalHeaderLabels({tr("Time"), tr("Plate"), tr("Country"), tr("Type"), tr("Speed"), tr("Status")});
+    m_table->setHorizontalHeaderLabels({tr("Time"), tr("Plate"), tr("Country"), tr("Type"), tr("Vehicle"), tr("Speed"), tr("Status")});
 
     if (m_shown) {
         const ShownPassage shown = *m_shown;  // showPassage() replaces m_shown
         showPassage(shown);
     } else {
         m_plateText->setText(tr("No passage yet"));
-        m_speedText->clear();
+        m_vehicleText->clear();
         m_vehiclePhoto->clear();
         m_platePhoto->clear();
     }
@@ -399,6 +434,7 @@ void MainWindow::start()
     m_detectorStatus = demo ? Text([] { return QString(); }) : prepareDetectors();
     const std::shared_ptr<IVehicleDetector> vehicleDetector = m_vehicleDetector;
     const std::shared_ptr<IPlateDetector> plateDetector = m_plateDetector;
+    const std::shared_ptr<IVehicleClassifier> vehicleClassifier = m_vehicleClassifier;
     const std::shared_ptr<IPlateReader> plateReader = iranSelected() ? m_persianReader : m_latinReader;
 
     const QDir store(demo ? QDir(m_dataDirectory).filePath(QStringLiteral("demo")) : m_dataDirectory);
@@ -410,10 +446,12 @@ void MainWindow::start()
             deps.vehicleDetector = std::make_shared<sim::SimVehicleDetector>(scene);
             deps.plateDetector = std::make_shared<sim::SimPlateDetector>(scene);
             deps.plateReader = std::make_shared<sim::SimPlateReader>(scene);
+            deps.vehicleClassifier = std::make_shared<sim::SimVehicleClassifier>(scene);
         } else {
             deps.vehicleDetector = vehicleDetector ? vehicleDetector : std::make_shared<NoVehicleDetector>();
             deps.plateDetector = plateDetector ? plateDetector : std::make_shared<NoPlateDetector>();
             deps.plateReader = plateReader ? plateReader : std::make_shared<NoPlateReader>();
+            deps.vehicleClassifier = vehicleClassifier;
         }
         deps.tracker = std::make_shared<ByteTracker>();
         deps.sink = std::make_shared<StoreSink>(database, evidence);
@@ -502,7 +540,20 @@ MainWindow::Text MainWindow::prepareDetectors()
             return [reason] { return tr("Vehicle model failed to load, so no vehicles are detected: %1").arg(reason); };
         }
     }
-    const auto vehicles = [provider = m_executionProvider] { return tr("YOLOX-S on %1").arg(provider); };
+    if (!m_vehicleClassifier) {
+        // Optional: without it, or with a file that does not load, only type and colour are missing.
+        const QString model = findModel(QStringLiteral("vehicle-attributes-recognition-barrier-0042.onnx"));
+        try {
+            if (!model.isEmpty())
+                m_vehicleClassifier = std::make_shared<VehicleAttributesClassifier>(model.toStdWString());
+        } catch (const std::exception& error) {
+            qWarning().noquote() << "No vehicle type and colour:" << error.what();
+        }
+    }
+    const auto vehicles = [provider = m_executionProvider, looks = m_vehicleClassifier != nullptr] {
+        const QString detector = tr("YOLOX-S on %1").arg(provider);
+        return looks ? detector : tr("%1, without type and colour because that model is missing").arg(detector);
+    };
     const bool iran = iranSelected();
     std::shared_ptr<IPlateReader>& plateReader = iran ? m_persianReader : m_latinReader;
     try {
@@ -610,6 +661,7 @@ void MainWindow::fillRow(int row, const ShownPassage& passage)
     m_table->setItem(row, 1, new QTableWidgetItem(leftToRight(passage.plate)));
     m_table->setItem(row, 2, new QTableWidgetItem(passage.country));
     m_table->setItem(row, 3, new QTableWidgetItem(kindText(passage.kind)));
+    m_table->setItem(row, kVehicleColumn, new QTableWidgetItem(vehicleText(passage.vehicleType, passage.vehicleColour)));
     // Only the number, the unit stands under the plate above and would push the status out of view.
     m_table->setItem(row, kSpeedColumn,
                      new QTableWidgetItem(passage.speedKmh ? QLocale().toString(qRound(*passage.speedKmh)) : QString()));
@@ -643,6 +695,8 @@ void MainWindow::showRows()
         passage.kind = row.kind;
         passage.status = row.status;
         passage.speedKmh = row.speedKmh;
+        passage.vehicleType = row.vehicleType;
+        passage.vehicleColour = row.vehicleColour;
         passage.vehiclePath = QString::fromStdString(row.vehicleImagePath);
         m_searchResults.push_back(std::move(passage));
     }
@@ -660,6 +714,8 @@ void MainWindow::addPassage(const PassageEvent& event)
     passage.kind = event.kind;
     passage.status = event.status;
     passage.speedKmh = event.speedKmh;
+    passage.vehicleType = event.vehicleType;
+    passage.vehicleColour = event.vehicleColour;
     // Kept small, a long run holds hundreds of these.
     const QImage vehicle = qt::toQImage(event.vehicleImage);
     passage.vehicle = vehicle.width() > 480 ? vehicle.scaledToWidth(480, Qt::SmoothTransformation) : vehicle;
@@ -681,7 +737,11 @@ void MainWindow::showPassage(const ShownPassage& passage)
     m_plateText->setText(passage.plate.isEmpty() ? statusText(passage.status)
                                                  : leftToRight(QStringLiteral("%1   %2").arg(passage.plate, passage.country)));
     // "About", because it is an estimate. Empty when the views of the plate did not allow one.
-    m_speedText->setText(passage.speedKmh ? QStringLiteral("≈ ") + speedText(passage.speedKmh) : QString());
+    QStringList vehicleParts{vehicleText(passage.vehicleType, passage.vehicleColour)};
+    if (passage.speedKmh && m_speedBox->isChecked())
+        vehicleParts << QStringLiteral("≈ ") + speedText(passage.speedKmh);
+    vehicleParts.removeAll(QString());
+    m_vehicleText->setText(vehicleParts.join(QStringLiteral("   ")));
     QImage vehicle = passage.vehicle;
     QImage plate = passage.platePicture;
     if (vehicle.isNull() && !passage.vehiclePath.isEmpty()) {
@@ -714,7 +774,7 @@ void MainWindow::clearRun()
     m_shown.reset();
     m_dropped = 0;
     m_plateText->setText(tr("No passage yet"));
-    m_speedText->clear();
+    m_vehicleText->clear();
     m_vehiclePhoto->clear();
     m_platePhoto->clear();
     showCounters({});
@@ -748,8 +808,11 @@ void MainWindow::applySpeed()
 {
     const bool on = m_speedBox->isChecked();
     m_angleBox->setEnabled(on);
-    m_speedText->setVisible(on);
     m_table->setColumnHidden(kSpeedColumn, !on);
+    if (m_shown) {
+        const ShownPassage shown = *m_shown;  // showPassage() replaces m_shown
+        showPassage(shown);
+    }
     if (m_worker)
         QMetaObject::invokeMethod(m_worker.get(), [worker = m_worker.get(), angle = cameraAngle()]() { worker->setCameraAngle(angle); },
                                   Qt::QueuedConnection);

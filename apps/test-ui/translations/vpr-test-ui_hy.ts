@@ -51,6 +51,56 @@
         <translation>Տաքսի</translation>
     </message>
     <message>
+        <source>Light</source>
+        <comment>type of vehicle: cars, vans, pickups and motorcycles</comment>
+        <translation>Թեթև</translation>
+    </message>
+    <message>
+        <source>Heavy</source>
+        <comment>type of vehicle: trucks and buses</comment>
+        <translation>Ծանր</translation>
+    </message>
+    <message>
+        <source>White</source>
+        <comment>colour of vehicle</comment>
+        <translation>Սպիտակ</translation>
+    </message>
+    <message>
+        <source>Gray</source>
+        <comment>colour of vehicle, silver too</comment>
+        <translation>Մոխրագույն</translation>
+    </message>
+    <message>
+        <source>Yellow</source>
+        <comment>colour of vehicle</comment>
+        <translation>Դեղին</translation>
+    </message>
+    <message>
+        <source>Red</source>
+        <comment>colour of vehicle</comment>
+        <translation>Կարմիր</translation>
+    </message>
+    <message>
+        <source>Green</source>
+        <comment>colour of vehicle</comment>
+        <translation>Կանաչ</translation>
+    </message>
+    <message>
+        <source>Blue</source>
+        <comment>colour of vehicle</comment>
+        <translation>Կապույտ</translation>
+    </message>
+    <message>
+        <source>Black</source>
+        <comment>colour of vehicle</comment>
+        <translation>Սև</translation>
+    </message>
+    <message>
+        <source>, </source>
+        <comment>between the type and the colour of a vehicle</comment>
+        <translation>, </translation>
+    </message>
+    <message>
         <source>Vehicle Plate Recognition: test tool</source>
         <translation>Մեքենայի համարանիշի ճանաչում: փորձարկման գործիք</translation>
     </message>
@@ -127,6 +177,10 @@
         <translation>Տեսակ</translation>
     </message>
     <message>
+        <source>Vehicle</source>
+        <translation>Մեքենա</translation>
+    </message>
+    <message>
         <source>No passage yet</source>
         <translation>Դեռ անցում չկա</translation>
     </message>
@@ -161,6 +215,10 @@
     <message>
         <source>Synthetic demo: scripted plates, kept apart from real results. It shows no real accuracy.</source>
         <translation>Սինթետիկ ցուցադրություն: նախապես գրված համարանիշեր, որոնք պահվում են իրական արդյունքներից առանձին։ Իրական ճշգրտություն ցույց չի տալիս։</translation>
+    </message>
+    <message>
+        <source>%1, without type and colour because that model is missing</source>
+        <translation>%1, առանց մեքենայի տեսակի և գույնի, քանի որ այդ մոդելը չկա</translation>
     </message>
     <message>
         <source>Vehicles: %1. %2, trial models, two readers together.</source>

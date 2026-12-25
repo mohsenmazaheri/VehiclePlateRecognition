@@ -18,6 +18,8 @@
 #include <QThread>
 #include <QtTest>
 
+#include <algorithm>
+
 using namespace vpr;
 
 namespace {
@@ -34,6 +36,8 @@ PassageEvent sampleEvent()
     event.kind = PlateKind::Private;
     event.confidence = 0.9F;
     event.speedKmh = 42.4;
+    event.vehicleType = VehicleType::Heavy;
+    event.vehicleColour = VehicleColour::Blue;
     event.vehicleImage = blankImage(40, 30);
     event.plateImage = blankImage(20, 10);
     return event;
@@ -70,6 +74,8 @@ private slots:
         QCOMPARE(json["status"].toString(), QString("read"));
         QCOMPARE(json["plateType"].toString(), QString("private"));
         QCOMPARE(json["speedKmh"].toInt(), 42);
+        QCOMPARE(json["vehicleType"].toString(), QString("heavy"));
+        QCOMPARE(json["vehicleColour"].toString(), QString("blue"));
         QVERIFY(QFile::exists(QDir(dir.path()).filePath(json["vehiclePhoto"].toString())));
         QVERIFY(QFile::exists(QDir(dir.path()).filePath(json["platePhoto"].toString())));
     }
@@ -85,6 +91,8 @@ private slots:
         other.countryCode = "IR";
         other.kind = PlateKind::Taxi;
         other.speedKmh.reset();
+        other.vehicleType = VehicleType::Light;
+        other.vehicleColour = VehicleColour::Undetermined;
         repository.onPassage(other);
 
         QCOMPARE(repository.search({"", 10}).size(), std::size_t(2));
@@ -96,6 +104,10 @@ private slots:
         QVERIFY(iranian[0].kind == PlateKind::Taxi);
         QCOMPARE(found[0].speedKmh.value_or(-1), 42.4);
         QVERIFY(!iranian[0].speedKmh);  // not measured, which is not the same as standing still
+        QCOMPARE(found[0].vehicleType, VehicleType::Heavy);
+        QCOMPARE(found[0].vehicleColour, VehicleColour::Blue);
+        QCOMPARE(iranian[0].vehicleType, VehicleType::Light);
+        QCOMPARE(iranian[0].vehicleColour, VehicleColour::Undetermined);
         QCOMPARE(repository.search({"%", 10}).size(), std::size_t(0));  // a wildcard is plain text
     }
 
@@ -127,6 +139,10 @@ private slots:
         QVERIFY(rows[1].kind == PlateKind::Undetermined);
         QCOMPARE(rows[0].speedKmh.value_or(-1), 42.4);
         QVERIFY(!rows[1].speedKmh);
+        QCOMPARE(rows[0].vehicleType, VehicleType::Heavy);
+        QCOMPARE(rows[0].vehicleColour, VehicleColour::Blue);
+        QCOMPARE(rows[1].vehicleType, VehicleType::Undetermined);
+        QCOMPARE(rows[1].vehicleColour, VehicleColour::Undetermined);
     }
 
     void purgeRemovesRowsAndFiles()
@@ -176,7 +192,8 @@ private slots:
                         std::make_shared<sim::SimPlateDetector>(scene),
                         std::make_shared<sim::SimPlateReader>(scene),
                         std::make_shared<ByteTracker>(),
-                        std::make_shared<StoreSink>(dbPath, evidence)};
+                        std::make_shared<StoreSink>(dbPath, evidence),
+                        std::make_shared<sim::SimVehicleClassifier>(scene)};
             },
             defaultPlateFormats(), PipelineConfig{});
 
@@ -203,8 +220,12 @@ private slots:
         qt::SqlitePassageRepository check(dbPath, evidence);
         const auto rows = check.search({"", 10});
         QCOMPARE(rows.size(), std::size_t(5));  // a car without a visible plate is kept too
-        for (const StoredPassage& row : rows)
+        for (const StoredPassage& row : rows) {
             QVERIFY2(QFile::exists(QString::fromStdString(row.vehicleImagePath)), row.vehicleImagePath.c_str());
+            QVERIFY(row.vehicleColour != VehicleColour::Undetermined);
+        }
+        QCOMPARE(static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const StoredPassage& row) { return row.vehicleType == VehicleType::Heavy; })), 1);
+        QCOMPARE(static_cast<int>(std::count_if(rows.begin(), rows.end(), [](const StoredPassage& row) { return row.vehicleType == VehicleType::Light; })), 4);
     }
 
     void aSourceThatWaitsLosesNoFrame()

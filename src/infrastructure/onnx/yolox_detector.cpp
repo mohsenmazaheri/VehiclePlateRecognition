@@ -82,7 +82,9 @@ std::string YoloxEngine::executionProvider() const
 }
 
 YoloxVehicleDetector::YoloxVehicleDetector(const std::filesystem::path& modelPath)
-    : m_engine(modelPath, yolox::DecodeOptions{0.1F, 0.45F, {kCocoCar, kCocoMotorcycle, kCocoBus, kCocoTruck}})
+    : m_engine(modelPath, yolox::DecodeOptions{0.1F, 0.45F, {kCocoCar, kCocoMotorcycle, kCocoBus, kCocoTruck},
+                                               {&VehicleClassScores::car, &VehicleClassScores::motorcycle,
+                                                &VehicleClassScores::bus, &VehicleClassScores::truck}})
 {
 }
 

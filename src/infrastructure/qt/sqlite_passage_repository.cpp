@@ -32,13 +32,20 @@ SqlitePassageRepository::SqlitePassageRepository(const QString& databasePath, QS
             " confidence REAL NOT NULL,"
             " vehicle_photo TEXT NOT NULL,"
             " kind INTEGER NOT NULL DEFAULT 0,"
-            " speed_kmh REAL)"));
+            " speed_kmh REAL,"
+            " vehicle_type INTEGER NOT NULL DEFAULT 0,"
+            " vehicle_colour INTEGER NOT NULL DEFAULT 0)"));
         // Stores made before 24 December 2026 have no plate type. Their rows stay without one.
         if (m_open && !db.record(QStringLiteral("passages")).contains(QStringLiteral("kind")))
             m_open = query.exec(QStringLiteral("ALTER TABLE passages ADD COLUMN kind INTEGER NOT NULL DEFAULT 0"));
         // Nor a speed. It stays empty (NULL) when it was not measured.
         if (m_open && !db.record(QStringLiteral("passages")).contains(QStringLiteral("speed_kmh")))
             m_open = query.exec(QStringLiteral("ALTER TABLE passages ADD COLUMN speed_kmh REAL"));
+        // Nor the type and colour of the vehicle. 0 is undetermined.
+        for (const QString& column : {QStringLiteral("vehicle_type"), QStringLiteral("vehicle_colour")}) {
+            if (m_open && !db.record(QStringLiteral("passages")).contains(column))
+                m_open = query.exec(QStringLiteral("ALTER TABLE passages ADD COLUMN %1 INTEGER NOT NULL DEFAULT 0").arg(column));
+        }
     }
 }
 
@@ -57,8 +64,8 @@ void SqlitePassageRepository::onPassage(const PassageEvent& event)
         return;
     QSqlQuery query(QSqlDatabase::database(m_connection, false));
     query.prepare(QStringLiteral(
-        "INSERT INTO passages (timestamp_ms, status, plate, display, country, confidence, vehicle_photo, kind, speed_kmh)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"));
+        "INSERT INTO passages (timestamp_ms, status, plate, display, country, confidence, vehicle_photo, kind, speed_kmh,"
+        " vehicle_type, vehicle_colour) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"));
     query.addBindValue(static_cast<qint64>(event.timestampMs));
     query.addBindValue(static_cast<int>(event.status));
     query.addBindValue(QString::fromStdString(event.plateText));
@@ -70,6 +77,8 @@ void SqlitePassageRepository::onPassage(const PassageEvent& event)
                            : EvidenceSink::vehiclePhotoPath(m_evidenceDirectory, event));
     query.addBindValue(static_cast<int>(event.kind));
     query.addBindValue(event.speedKmh ? QVariant(*event.speedKmh) : QVariant(QMetaType(QMetaType::Double)));
+    query.addBindValue(static_cast<int>(event.vehicleType));
+    query.addBindValue(static_cast<int>(event.vehicleColour));
     query.exec();
 }
 
@@ -80,8 +89,8 @@ std::vector<StoredPassage> SqlitePassageRepository::search(const PassageQuery& r
         return rows;
     QSqlQuery query(QSqlDatabase::database(m_connection, false));
     query.prepare(QStringLiteral(
-        "SELECT id, timestamp_ms, status, plate, display, country, confidence, vehicle_photo, kind, speed_kmh"
-        " FROM passages WHERE plate LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?"));
+        "SELECT id, timestamp_ms, status, plate, display, country, confidence, vehicle_photo, kind, speed_kmh,"
+        " vehicle_type, vehicle_colour FROM passages WHERE plate LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT ?"));
     QString needle = QString::fromStdString(request.plateContains);
     needle.remove(QLatin1Char(' '));
     needle.replace(QLatin1Char('\\'), QStringLiteral("\\\\"));
@@ -104,6 +113,8 @@ std::vector<StoredPassage> SqlitePassageRepository::search(const PassageQuery& r
         row.kind = static_cast<PlateKind>(query.value(8).toInt());
         if (!query.isNull(9))
             row.speedKmh = query.value(9).toDouble();
+        row.vehicleType = static_cast<VehicleType>(query.value(10).toInt());
+        row.vehicleColour = static_cast<VehicleColour>(query.value(11).toInt());
         rows.push_back(std::move(row));
     }
     return rows;

@@ -13,10 +13,10 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 | Layer | Folder | Contains | May depend on |
 | --- | --- | --- | --- |
 | Domain | src/domain | Images, tracks, events, ports, plate formats | Standard library only |
-| Application | src/application | PassagePipeline, LineCrossingDetector, PlateVoter, CombinedPlateReader, SpeedEstimator | Domain |
+| Application | src/application | PassagePipeline, LineCrossingDetector, PlateVoter, CombinedPlateReader, SpeedEstimator, vehicle type and colour | Domain |
 | Tracking adapter | src/infrastructure/tracking | ByteTracker | Domain |
 | Qt adapters | src/infrastructure/qt | Frame sources, output files, SQLite, worker thread | Application, Qt |
-| ONNX adapter | src/infrastructure/onnx | YoloxVehicleDetector, YoloV9PlateDetector, SlotPlateReader, CtcPlateReader, model input and output, plate clean up | Domain, ONNX Runtime |
+| ONNX adapter | src/infrastructure/onnx | YoloxVehicleDetector, YoloV9PlateDetector, SlotPlateReader, CtcPlateReader, VehicleAttributesClassifier, model input and output, plate clean up | Domain, ONNX Runtime |
 | Simulation | src/simulation | Synthetic scene for tests and demonstration | Domain |
 | Application shell | apps/test-ui | Test application and composition root | All layers |
 
@@ -29,6 +29,7 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 | ITracker | Keep vehicle identity across frames | ByteTracker |
 | IPlateDetector | Find the plate in a vehicle crop | YoloV9PlateDetector with a trial model, and simulation for tests |
 | IPlateReader | Read the text of a plate crop | SlotPlateReader with two trial models for Latin letters, CtcPlateReader and PersianCharacterReader with a trial model each for Persian letters, CombinedPlateReader that joins readers of one script character by character, and simulation for tests |
+| IVehicleClassifier | Tell the look of a vehicle: how likely it is a truck or bus, and its colour. Optional | VehicleAttributesClassifier, and simulation for tests |
 | IPlateFormat | Validate and display the text of one plate format | PatternPlateFormat |
 | IPassageSink | Receive finished events | EvidenceSink, SqlitePassageRepository |
 | IPassageRepository | Search and delete stored events | SqlitePassageRepository |
@@ -47,6 +48,7 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 - A vehicle crosses when the bottom centre of its box changes side of the line, within the ends of the line.
 - Reading continues for 5 more frames by default, then one event is produced. If the track ends sooner, the event is produced then. The test application turns on immediate reporting: when the plate is already read in a configured format at the crossing, the event is produced in the crossing frame, and only vehicles without a valid reading wait up to 5 frames. The plate, the plate photo and the vehicle photo show in the application at once, and the table lists the passages of this run only. Search finds earlier stored results.
 - Speed is off by default. When it is on, plates are also searched, but not read, in the frames between the reads, for up to two vehicles per frame. A vehicle whose plate is read but whose speed is not known yet is reported up to 5 frames later. Section 12.4 describes the method.
+- For the type and colour, the pipeline keeps the largest view that shows the whole vehicle, not cut by the edge of the picture, and the model looks at it once, when the event is produced. Section 12.5 describes the method.
 
 ## 5. Design decisions
 
@@ -70,6 +72,8 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 | Line in normalized coordinates | It survives a change of resolution |
 | Plate as the ruler for speed | Nothing has to be measured on the road, and it works for a camera that is moved. It needs one number, the view angle of the camera |
 | No speed rather than a doubtful one | Few or uneven views give no speed. An empty field is honest, a wrong number is not |
+| Three signs for light or heavy | The look model, the classes of the detector and, in Iran, the type of the plate are each often wrong alone. The detector takes many small Iranian cars seen from close and above for trucks, and the look model takes pickups for trucks. Together they correct each other |
+| Type and colour may stay empty | As for the speed: an empty field is honest, a wrong value is not |
 
 ## 6. How SOLID is applied
 
@@ -86,6 +90,7 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 The models run on real footage from Yerevan and Iran. Results are in sections 11 and 12.
 - Runtime: ONNX Runtime 1.31.1, MIT licence. Only the CPU is used so far. The plan is to try the listed execution providers in order, fall back to the CPU, and show the chosen provider to the user, because the fallback can be silent.
 - Vehicle detector: the published YOLOX-S model, Apache-2.0, keeping car, motorcycle, bus and truck.
+- Vehicle type and colour: vehicle-attributes-recognition-barrier-0042 from the Intel Open Model Zoo, Apache-2.0, in the ONNX version of the ailia project. It takes a 72 x 72 picture of the vehicle and gives car, van, truck or bus, and one of seven colours. It runs twice per vehicle, about 13 ms together, once for each passage. Its published accuracy is 87% for the type and 83% for the colour, on its own test pictures.
 - Plate detector, trial: yolo-v9-t-640-license-plates-end2end from the open-image-models project. About 33 ms per vehicle on the CPU.
 - Plate reader, trial: cct_s_v2_global from the fast-plate-ocr project. One classifier per character position, Latin letters and digits only, and Armenia is among its training countries. About 12 ms per plate. It cannot read Iranian plates.
 - Iranian plate reader, trial: ocr_crnn from the Platrix project, MIT licence. It reads the whole plate at once (CRNN with CTC) from a 128 x 32 greyscale picture, with digits and 22 Persian letters. The crop is first cleaned the way the model was trained: enlarged if short, denoised, local contrast, sharpened. These steps are written in plate_enhance.cpp without OpenCV and follow OpenCV closely: on 98 Iranian plate crops the cleaned pictures differ by 0.25 grey levels on average, and 93 readings are the same as with OpenCV. The 5 others were unsure readings that the 0.9 threshold drops anyway.
@@ -125,12 +130,12 @@ The test application is in English, Persian and Armenian, and the language can b
 
 | Check | Covers | Status |
 | --- | --- | --- |
-| test_core, 64 tests | Formats, plate types, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, partly read plates, immediate reporting at the crossing, joining two readers, plates cut by the picture edge, speed from a simulated camera, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
-| test_plate_core, 28 tests | Plate model input preparation, box decoding, reader config, text decoding, Persian alphabet, wrong shapes, label list and CTC decoding, the clean up steps of the Persian reader, the Persian character finder | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_core, 70 tests | Formats, plate types, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, partly read plates, immediate reporting at the crossing, joining two readers, plates cut by the picture edge, speed from a simulated camera, vehicle type and colour, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_plate_core, 30 tests | Plate model input preparation, box decoding, reader config, text decoding, Persian alphabet, wrong shapes, label list and CTC decoding, the clean up steps of the Persian reader, the Persian character finder, input and output of the vehicle type and colour model | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_real_plates, 6 tests | Real plate models, all five, load and run. With hand checked photos in data/plate-samples, every plate must be read right | Passing on the same setup with 14 of 14 photos read right. The photo part skips on CI because the photos are private |
-| test_qt_adapters, 7 tests | Image conversion, a file that waits so no frame is lost, output files, database, an older database that gets the plate type and the speed, deletion, full chain on a thread | Passing on Windows, MinGW 13.1, Qt 6.12 |
-| test_yolox_core, 7 tests | YOLOX input preparation, output decoding, overlap removal, wrong shapes | Passing on Windows, MinGW 13.1, Qt 6.12 |
-| test_real_detector, 3 tests | Real YOLOX-S on one sample picture, real detections crossing the line | Passing on the same setup, skipped when the model is not downloaded |
+| test_qt_adapters, 7 tests | Image conversion, a file that waits so no frame is lost, output files, database, an older database that gets the plate type, the speed, and the type and colour of the vehicle, deletion, full chain on a thread | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_yolox_core, 8 tests | YOLOX input preparation, output decoding, overlap removal, wrong shapes | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_real_detector, 4 tests | Real YOLOX-S and the real type and colour model on one sample picture, real detections crossing the line | Passing on the same setup, skipped when the model is not downloaded |
 | test_video_file, 1 test | A generated MP4 through decoder, worker thread, YOLOX, tracker and line | Passing on the same setup, skipped when the model is not downloaded or no encoder exists |
 | architecture_rules | Direction of includes | Passing, and confirmed to fail on a violation |
 | GitHub Actions | Windows with MSVC and Qt 6.8, Linux with GCC and Qt 6.8, all tests above | Passing on both since 6 November 2026. The first run found a bug that only showed on Linux: the plate reader check read freed memory |
@@ -245,3 +250,26 @@ The time a front and a rear wheel need to pass the same point of the road gives 
 - A fast vehicle is seen in only 3 to 6 frames there. With speed on, 104 of 136 vehicles with a plate got a speed in parts of two Iranian videos, and 27 of 30 in parts of two Yerevan videos. The others stay empty: fewer than four views, two line plates, or a standard error above 15% and 3 km/h.
 - In these parts every plate text and result was the same with speed on and off. In busy city traffic the extra search cost about 35 ms per frame on the development laptop.
 - Limits: the camera stands still and is not tilted sideways, the lens has no strong distortion, and a vehicle that brakes hard within the 1.5 seconds gets a value in between. The speed is for information and not for enforcement.
+
+### 12.5 Type and colour of the vehicle
+
+Since 25 December 2026 each passage carries the type of the vehicle, light or heavy, and its colour. Light means cars, vans, pickups and motorcycles. Heavy means trucks, buses and minibuses.
+
+The type comes from three signs whose weights add up: the look model, the classes the detector gave the vehicle over its frames, and for Iran the type of the plate. Of the 41 heavy vehicles in Iran whose plate type was read, 40 had a public plate, against 4 of 423 light ones. Below a chance of 70% the type stays empty. A motorcycle is taken from the detector alone, because the look model does not know them.
+
+The type of 861 vehicles on all ten videos was judged by eye from their pictures and compared with the program.
+
+| Videos | Vehicles | Heavy by eye | Heavy shown as light | Light shown as heavy | Left empty |
+| --- | --- | --- | --- | --- | --- |
+| Yerevan, 7 videos | 240 | 17 | 2 | 0 | 9 |
+| Iran, 2019 | 51 | 25 | 1 | 1 | 5 |
+| Iran, 16 January 2020 | 447 | 35 | 3 | 2 | 10 |
+| Iran, 18 January 2020 | 123 | 9 | 1 | 0 | 6 |
+
+- The weights were chosen with the same vehicles, so this is not an independent test. When the weights were fitted without the place that was then checked, 9 were wrong and 32 stayed empty.
+- For the colour, 237 vehicles from Yerevan were labelled by eye, with two answers accepted where the eye could not decide, such as silver or white. The program gave 228 of them a colour, and 198 (87%) agreed. The rules below were chosen on the same vehicles. The Iranian colours were only looked over, not counted.
+- Blue sky mirrored in dark paint made black cars blue. In pictures with strong colours the model therefore gets the vehicle with 65% of its colour. The pale Iranian road cameras keep all of it, or blue pickups and yellow taxis would turn gray. How strong the colours of a camera are is measured in every frame.
+- Of the 30 that did not agree, 16 were a mix up of white and gray (silver), and 5 were black cars shown as gray or blue. The colours of an overexposed video, such as the one of 18 January 2020, are doubtful.
+- In a black and white picture, as at night with infrared light, no colour is reported. This was not tried with a real night video.
+- Two videos, one from Yerevan and one from Iran, were run frame by frame with and without this addition. All 71 passages had the same plate result.
+- The model was trained on vehicles seen from the front. Few vehicles seen from behind were in these videos.

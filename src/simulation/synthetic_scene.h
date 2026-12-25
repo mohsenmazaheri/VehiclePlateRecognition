@@ -16,6 +16,8 @@ struct SceneVehicle {
     double laneX = 0.0;          // left edge, normalized
     double speedPerMs = 0.0003;  // normalized frame heights per millisecond
     bool plateVisible = true;
+    VehicleColour colour = VehicleColour::Blue;
+    bool heavy = false;
 };
 
 struct VehiclePose {
@@ -37,6 +39,7 @@ public:
     // Two lanes with Armenian and Iranian plates, and one vehicle with a hidden plate.
     [[nodiscard]] static std::shared_ptr<SyntheticScene> demo(int width = 960, int height = 540);
     // The same road with plates of one country only, "AM" or "IR". Iran has a public and a taxi plate too.
+    // One vehicle is heavy, in Iran the one with the public plate.
     [[nodiscard]] static std::shared_ptr<SyntheticScene> demoOf(const std::string& countryCode, int width = 960, int height = 540);
 
 private:
@@ -58,6 +61,15 @@ class SimPlateDetector final : public IPlateDetector {
 public:
     explicit SimPlateDetector(std::shared_ptr<const SyntheticScene> scene) : m_scene(std::move(scene)) {}
     [[nodiscard]] std::vector<Detection> detect(const Image& vehicleCrop) override;
+
+private:
+    std::shared_ptr<const SyntheticScene> m_scene;
+};
+
+class SimVehicleClassifier final : public IVehicleClassifier {
+public:
+    explicit SimVehicleClassifier(std::shared_ptr<const SyntheticScene> scene) : m_scene(std::move(scene)) {}
+    [[nodiscard]] VehicleLook classify(const Image& vehicle, double colourStrength) override;
 
 private:
     std::shared_ptr<const SyntheticScene> m_scene;

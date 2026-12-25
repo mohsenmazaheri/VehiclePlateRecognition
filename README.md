@@ -25,7 +25,7 @@ Vehicles are detected with a pretrained YOLOX-S model, and plates are found and 
 two readers for Latin letters (Armenia) and two for Persian digits and letters (Iran). The two readers of a script are joined
 character by character: where they agree the character counts as surer, where they disagree the surer one wins or the place
 stays unknown. Characters read surely stay in their places when others are unsure, and the passage is then shown
-as partly read, for example `34 ?B 567`. On seven phone videos from Yerevan, with Armenia chosen, 242 vehicles crossed the line,
+as partly read, for example `34 ?B 567`. A third kind of model tells whether a vehicle is light or heavy, and its colour. On seven phone videos from Yerevan, with Armenia chosen, 242 vehicles crossed the line,
 203 plates were read in a private Armenian format and 7 partly. On three Iranian road camera videos, 623 vehicles crossed, 440
 plates were read (394 private, 42 public, 4 taxi) and 30 partly.
 **Accuracy has not been measured yet**, because no labelled test set exists, and the trial models are not cleared for commercial
@@ -33,8 +33,8 @@ use (see Third party licences).
 
 ## Build
 
-Requires CMake 3.21+, a C++20 compiler and Qt 6.5+ with Multimedia. Real detection also needs ONNX Runtime, the YOLOX-S vehicle model and five trial plate models:
-`scripts/fetch-dependencies.sh` downloads about 165 MB into `third_party/` and `models/` and checks the checksums. Run it in bash
+Requires CMake 3.21+, a C++20 compiler and Qt 6.5+ with Multimedia. Real detection also needs ONNX Runtime, the YOLOX-S vehicle model, the model for type and colour, and five trial plate models:
+`scripts/fetch-dependencies.sh` downloads about 210 MB into `third_party/` and `models/` and checks the checksums. Run it in bash
 (Git Bash on Windows) before configuring. Without them the project still builds, and real video shows no detections.
 
 ```bash
@@ -51,6 +51,9 @@ Run `build/apps/test-ui/vpr-test-ui`, choose **Synthetic demo** or **Video file.
 The plate list in the toolbar sets the country: Armenia (the default) or Iran. It is one country at a time, because a vehicle that
 enters either country from abroad gets a temporary plate there. Stop the source to change it.
 The Type column says whether a plate is private, public or taxi.
+The Vehicle column shows the type of the vehicle, light (cars, vans, pickups, motorcycles) or heavy (trucks, buses, minibuses), and its
+colour: white, gray (silver too), yellow, red, green, blue or black. What is not clear enough stays empty. Both are estimates: dark cars
+can look blue under a blue sky, and silver and white are easily mixed up. In Iran the type of the plate helps to tell light from heavy.
 The reading threshold next to it (0.75 by default) sets how sure each character must be. Characters below it show as `?` in
 their places. A lower value reads more of dirty plates but makes more mistakes. A change applies at once, also while a video
 runs, and is kept for the next start.
@@ -75,9 +78,9 @@ They are personal data and stay out of git.
 | Folder | Layer | May depend on |
 |---|---|---|
 | `src/domain` | Types, ports, plate formats | Standard library only |
-| `src/application` | Use case: `PassagePipeline`, line crossing, plate voting, joining readers, speed estimate | Domain |
+| `src/application` | Use case: `PassagePipeline`, line crossing, plate voting, joining readers, speed estimate, vehicle type and colour | Domain |
 | `src/infrastructure/tracking` | ByteTrack style tracker | Domain |
-| `src/infrastructure/onnx` | Vehicle detector, plate detector and plate reader on ONNX Runtime | Domain, ONNX Runtime |
+| `src/infrastructure/onnx` | Vehicle detector, vehicle type and colour, plate detector and plate reader on ONNX Runtime | Domain, ONNX Runtime |
 | `src/infrastructure/qt` | Frame sources, JSON and photo output, SQLite, worker thread | Application, Qt |
 | `src/simulation` | Synthetic scene for tests and demo | Domain |
 | `apps/test-ui` | Test tool and composition root | Everything |
@@ -89,7 +92,7 @@ They are personal data and stay out of git.
 - **New camera:** implement `IFrameSource`. See `src/infrastructure/qt/media_frame_sources.h`.
 - **New country:** add a `PatternPlateFormat` definition, and a reader for its characters if no present one knows them.
 - **New plate type:** add a `PatternPlateFormat` with its own `PlateKind`, as the public and taxi plates of Iran do.
-- **New model:** implement `IVehicleDetector`, `IPlateDetector` or `IPlateReader`.
+- **New model:** implement `IVehicleDetector`, `IVehicleClassifier`, `IPlateDetector` or `IPlateReader`.
 
 ## Documents
 
@@ -110,6 +113,7 @@ The test tool deletes stored passages and their photos after 30 days.
 | Qt 6 | LGPL 3 | Linked dynamically |
 | ONNX Runtime 1.31.1 | MIT | Downloaded, not in this repository |
 | YOLOX and its YOLOX-S model | Apache-2.0 | Downloaded, not in this repository |
+| Vehicle type and colour `vehicle-attributes-recognition-barrier-0042`, from the Intel Open Model Zoo, ONNX version by ailia | Apache-2.0 | Downloaded, not in this repository |
 | Plate detector `yolo-v9-t-640-license-plates-end2end`, from ankandrew/open-image-models | Project code MIT. The model comes from YOLOv9, whose original repository is GPL-3.0 | Trial only, downloaded, not in this repository |
 | Plate reader `cct_s_v2_global`, from ankandrew/fast-plate-ocr | Project code MIT. A third party model card states the training data is CC-BY-NC-ND-4.0, not confirmed at the source | Trial only, downloaded, not in this repository |
 | Second Latin reader `cct_s_v1_global`, from ankandrew/fast-plate-ocr | Project code MIT. Training data as above, not confirmed | Trial only, downloaded, not in this repository |

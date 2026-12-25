@@ -102,8 +102,12 @@ std::vector<Detection> decode(const float* output, std::size_t rows, std::size_t
                 const double top = std::clamp(centreY - height / 2.0, 0.0, static_cast<double>(imageHeight));
                 const double right = std::clamp(centreX + width / 2.0, 0.0, static_cast<double>(imageWidth));
                 const double bottom = std::clamp(centreY + height / 2.0, 0.0, static_cast<double>(imageHeight));
-                if (right > left && bottom > top)
-                    candidates.push_back({{left, top, right - left, bottom - top}, score});
+                if (right > left && bottom > top) {
+                    Detection found{{left, top, right - left, bottom - top}, score};
+                    for (std::size_t i = 0; i < std::min(options.scores.size(), options.classes.size()); ++i)
+                        found.classes.*options.scores[i] = row[4] * row[kClassOffset + static_cast<std::size_t>(options.classes[i])];
+                    candidates.push_back(found);
+                }
             }
         }
     }

@@ -72,6 +72,21 @@ private slots:
         QCOMPARE(at(2, 63, 63), 114.0F);
     }
 
+    void eachClassScoreIsKeptWhenAsked()
+    {
+        auto output = emptyOutput();
+        placeBox(output, 2, 2, 20, 20, 16, 16, 0.8F, 0.5F, 0.9F);
+        const auto found = yolox::decode(output.data(), yolox::expectedRows(kInput, kInput), kColumns, kInput, kInput, 1.0, 64, 64,
+                                         {0.1F, 0.45F, {0, 1}, {&VehicleClassScores::car, &VehicleClassScores::truck}});
+        QCOMPARE(found.size(), std::size_t(1));
+        QCOMPARE(found[0].confidence, 0.8F * 0.9F);
+        QCOMPARE(found[0].classes.car, 0.8F * 0.5F);
+        QCOMPARE(found[0].classes.truck, 0.8F * 0.9F);
+        QCOMPARE(found[0].classes.bus, 0.0F);
+        const auto plain = decodeOutput(output, 1.0, 64, {0, 1});
+        QCOMPARE(plain[0].classes.truck, 0.0F);
+    }
+
     void rowCountCoversAllThreeStrides()
     {
         QCOMPARE(yolox::expectedRows(640, 640), std::size_t{6400 + 1600 + 400});

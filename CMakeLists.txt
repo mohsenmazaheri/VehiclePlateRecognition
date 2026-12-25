@@ -27,6 +27,7 @@ add_library(vpr_application STATIC
     src/application/plate_voter.cpp
     src/application/passage_pipeline.cpp
     src/application/speed_estimator.cpp
+    src/application/vehicle_look.cpp
     src/application/combined_plate_reader.cpp)
 target_link_libraries(vpr_application PUBLIC vpr_domain)
 
@@ -40,6 +41,7 @@ target_link_libraries(vpr_simulation PUBLIC vpr_domain)
 add_library(vpr_model_core STATIC
     src/infrastructure/onnx/resize.cpp
     src/infrastructure/onnx/yolox_core.cpp
+    src/infrastructure/onnx/attributes_core.cpp
     src/infrastructure/onnx/plate_core.cpp
     src/infrastructure/onnx/plate_enhance.cpp)
 target_link_libraries(vpr_model_core PUBLIC vpr_domain)
@@ -69,7 +71,8 @@ if(EXISTS "${VPR_ONNXRUNTIME_ROOT}/include/onnxruntime_cxx_api.h")
     add_library(vpr_onnx STATIC
         src/infrastructure/onnx/onnx_session.cpp
         src/infrastructure/onnx/yolox_detector.cpp
-        src/infrastructure/onnx/plate_models.cpp)
+        src/infrastructure/onnx/plate_models.cpp
+        src/infrastructure/onnx/vehicle_attributes.cpp)
     target_link_libraries(vpr_onnx PUBLIC vpr_model_core PRIVATE onnxruntime)
     target_compile_definitions(vpr_onnx PUBLIC VPR_HAS_ONNX)
     message(STATUS "ONNX Runtime: ${VPR_ONNXRUNTIME_ROOT}")

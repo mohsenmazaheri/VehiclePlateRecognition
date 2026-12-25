@@ -55,6 +55,8 @@ public:
         std::shared_ptr<IPlateReader> plateReader;
         std::shared_ptr<ITracker> tracker;
         std::shared_ptr<IPassageSink> sink;
+        // Optional. Without it the type and colour of the vehicles stay undetermined.
+        std::shared_ptr<IVehicleClassifier> vehicleClassifier = nullptr;
     };
 
     PassagePipeline(Dependencies deps, PlateFormatRegistry formats, PipelineConfig config = {});
@@ -82,6 +84,11 @@ private:
         // The best plate view so far: how complete it is first, then area x confidence.
         PlateRank plateRank{0, 0.0};
         double largestArea = 0.0;
+        // For the type and colour: the largest view that shows the whole vehicle.
+        Image wholeVehicle;
+        double wholeVehicleColours = 0.0;  // colourStrength() of that frame
+        std::pair<bool, double> wholeVehicleRank{false, 0.0};
+        VehicleClassScores classes;  // summed over the frames
         std::int64_t lastReadFrame = -1;
         std::int64_t lastSearchFrame = -1;
         SpeedEstimator speed;
@@ -100,6 +107,8 @@ private:
                                                      const std::vector<Track>& active) const;
     void readPlate(const Image& frameImage, const Track& track, const std::vector<Track>& active, VehicleState& state);
     void searchPlatesForSpeed(const Image& frameImage, const std::vector<Track>& active);
+    void keepWholeVehicle(const Image& frameImage, const std::vector<Track>& active);
+    void describeVehicle(const VehicleState& state, PassageEvent& event);
     void emitPassage(int trackId, VehicleState& state);
 
     Dependencies m_deps;

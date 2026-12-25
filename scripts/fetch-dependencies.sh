@@ -3,6 +3,7 @@
 # Works in Git Bash on Windows and in bash on Linux. Run from anywhere.
 #   ONNX Runtime: MIT licence, github.com/microsoft/onnxruntime
 #   YOLOX:        Apache-2.0 licence, github.com/Megvii-BaseDetection/YOLOX
+#   Vehicle type and colour: Apache-2.0 licence, Intel Open Model Zoo, ONNX version by ailia
 #   Plate models: for trials only, see the licence notes in README.md
 set -euo pipefail
 
@@ -62,6 +63,11 @@ fetch "https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/
       "$root/models/yolox_s.onnx" "c5c2d13e59ae883e6af3b45daea64af4833a4951c92d116ec270d9ddbe998063"
 fetch "https://raw.githubusercontent.com/Megvii-BaseDetection/YOLOX/main/assets/dog.jpg" \
       "$root/models/samples/dog.jpg" "5a9522051c3cec2bbd2f6323fccba32e8fbf3ddcc2b3e2fd46b04c720bc6f866"
+
+# Light or heavy, and the colour. Optional: without this file both stay empty.
+fetch "https://storage.googleapis.com/ailia-models/vehicle-attributes-recognition-barrier/vehicle-attributes-recognition-barrier-0042.onnx" \
+      "$root/models/vehicle-attributes-recognition-barrier-0042.onnx" \
+      "c9d246ba704850b57e6470e4871d3d0da7d8143273f3ff96c544809260e179ea"
 
 ocr="https://github.com/ankandrew/fast-plate-ocr/releases/download/arg-plates"
 fetch "$ocr/cct_s_v2_global.onnx" "$root/models/cct_s_v2_global.onnx" \

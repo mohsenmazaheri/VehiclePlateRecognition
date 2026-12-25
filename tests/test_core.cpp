@@ -3,6 +3,7 @@
 #include "application/passage_pipeline.h"
 #include "application/plate_voter.h"
 #include "application/speed_estimator.h"
+#include "application/vehicle_look.h"
 #include "domain/plate_format.h"
 #include "infrastructure/tracking/byte_tracker.h"
 #include "simulation/synthetic_scene.h"
@@ -10,6 +11,7 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <numbers>
@@ -65,7 +67,7 @@ public:
         TrackUpdate update;
         int id = 0;
         for (const Detection& detection : detections)
-            update.active.push_back(Track{++id, detection.box, detection.confidence});
+            update.active.push_back(Track{++id, detection.box, detection.confidence, std::nullopt, detection.classes});
         return update;
     }
 };
@@ -83,6 +85,32 @@ public:
     std::vector<int> originYs;
     int onlyWhenWidthBelow = 0;
 };
+
+// Remembers what it was shown.
+class ScriptedClassifier final : public IVehicleClassifier {
+public:
+    VehicleLook classify(const Image& vehicle, double colourStrength) override
+    {
+        seen.push_back(vehicle);
+        strengths.push_back(colourStrength);
+        return look;
+    }
+    VehicleLook look;
+    std::vector<Image> seen;
+    std::vector<double> strengths;
+};
+
+Image paintedImage(int width, int height, std::array<std::uint8_t, 3> rgb)
+{
+    auto pixels = std::make_shared<std::vector<std::uint8_t>>();
+    for (int i = 0; i < width * height; ++i)
+        pixels->insert(pixels->end(), rgb.begin(), rgb.end());
+    Image image;
+    image.width = width;
+    image.height = height;
+    image.pixels = std::move(pixels);
+    return image;
+}
 
 class FixedReader final : public IPlateReader {
 public:
@@ -1112,6 +1140,128 @@ private slots:
             if (angle > 0.0)
                 QVERIFY2(std::abs(*sink->events[0].speedKmh - 36.0) < 2.0, qPrintable(QString::number(*sink->events[0].speedKmh)));
         }
+    }
+
+    void colourStrengthTellsAPaleCameraFromAStrongOne()
+    {
+        QCOMPARE(colourStrength(Image{}), 0.0);
+        QCOMPARE(colourStrength(paintedImage(80, 80, {90, 90, 90})), 0.0);
+        QCOMPARE(colourStrength(paintedImage(80, 80, {100, 130, 160})), 60.0);
+        // One bright vehicle in a gray picture, here a tenth of it, does not make the camera a strong one.
+        Image road = paintedImage(80, 80, {90, 90, 90});
+        auto pixels = std::make_shared<std::vector<std::uint8_t>>(*road.pixels);
+        for (std::size_t i = 0; i < pixels->size() / 10; i += 3)
+            (*pixels)[i] = 250;
+        road.pixels = pixels;
+        QCOMPARE(colourStrength(road), 0.0);
+    }
+
+    void lightAndHeavyNeedSignsThatAgree()
+    {
+        const VehicleClassScores car{0.9F};
+        const VehicleClassScores truck{0.1F, 0.0F, 0.0F, 0.9F};
+        const VehicleClassScores bus{0.0F, 0.0F, 0.8F, 0.3F};
+        const VehicleLook looksHeavy{0.98F, {}};
+        const VehicleLook looksLight{0.02F, {}};
+        const auto type = [](const VehicleLook& look, const VehicleClassScores& classes, const char* country = "",
+                             PlateKind plate = PlateKind::Undetermined) { return vehicleTypeOf(look, classes, country, plate); };
+        QCOMPARE(type(looksHeavy, truck), VehicleType::Heavy);
+        QCOMPARE(type(looksHeavy, bus), VehicleType::Heavy);
+        QCOMPARE(type(looksLight, car), VehicleType::Light);
+        QCOMPARE(type(looksHeavy, car), VehicleType::Undetermined);
+
+        // A pickup with a private Iranian plate often looks like a truck to both models.
+        QCOMPARE(type({0.9F, {}}, truck, "IR", PlateKind::Private), VehicleType::Light);
+        QCOMPARE(type(looksHeavy, truck, "IR", PlateKind::Public), VehicleType::Heavy);
+        // The plate alone does not make a car heavy, and Armenian plates say nothing about the vehicle.
+        QVERIFY(type(looksLight, car, "IR", PlateKind::Public) != VehicleType::Heavy);
+        QCOMPARE(type(looksHeavy, truck, "AM", PlateKind::Private), VehicleType::Heavy);
+        // The look model takes motorcycles for trucks.
+        QCOMPARE(type(looksHeavy, {0.0F, 0.8F, 0.0F, 0.1F}), VehicleType::Light);
+    }
+
+    void aColourNeedsHalfOfTheWhole()
+    {
+        VehicleLook look;
+        QCOMPARE(vehicleColourOf(look), VehicleColour::Undetermined);  // nothing was told
+        look.colours = {0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.4F};    // white was given less weight
+        QCOMPARE(vehicleColourOf(look), VehicleColour::Black);
+        look.colours = {0.6F, 0.2F, 0.0F, 0.0F, 0.0F, 0.0F, 0.1F};
+        QCOMPARE(vehicleColourOf(look), VehicleColour::White);
+        look.colours = {0.4F, 0.35F, 0.0F, 0.0F, 0.0F, 0.0F, 0.25F};
+        QCOMPARE(vehicleColourOf(look), VehicleColour::Undetermined);
+    }
+
+    void theLargestWholeViewIsClassifiedOnce()
+    {
+        for (const bool withClassifier : {true, false}) {
+            auto vehicles = std::make_shared<FixedVehicles>(std::vector<Detection>{});
+            auto classifier = std::make_shared<ScriptedClassifier>();
+            classifier->look.heavy = 0.99F;
+            classifier->look.colours[3] = 1.0F;
+            auto sink = std::make_shared<CollectingSink>();
+            PassagePipeline::Dependencies deps{vehicles, std::make_shared<ScriptedPlates>(), std::make_shared<FixedReader>(),
+                                               std::make_shared<PassThroughTracker>(), sink};
+            if (withClassifier)
+                deps.vehicleClassifier = classifier;
+            PipelineConfig config;
+            config.line = CountingLine{{0.0, 0.8}, {1.0, 0.8}};
+            PassagePipeline pipeline(std::move(deps), defaultPlateFormats(), config);
+            // It comes closer and leaves the picture at the bottom, where its box is the largest but cut.
+            const Image road = paintedImage(1000, 1000, {100, 110, 130});
+            int index = 0;
+            for (const RectF& box : {RectF{100, 100, 100, 100}, RectF{100, 400, 200, 200}, RectF{100, 600, 300, 300},
+                                     RectF{100, 700, 400, 300}, RectF{100, 750, 500, 250}}) {
+                vehicles->detections = {Detection{box, 0.9F, VehicleClassScores{0.1F, 0.0F, 0.0F, 0.8F}}};
+                Image image = road;
+                image.timestampMs = index * 40;
+                pipeline.process(Frame{image, index++});
+            }
+            pipeline.flush();
+            QCOMPARE(sink->events.size(), std::size_t(1));
+            const PassageEvent& event = sink->events[0];
+            QCOMPARE(event.vehicleType, withClassifier ? VehicleType::Heavy : VehicleType::Undetermined);
+            QCOMPARE(event.vehicleColour, withClassifier ? VehicleColour::Red : VehicleColour::Undetermined);
+            if (withClassifier) {
+                QCOMPARE(classifier->seen.size(), std::size_t(1));
+                QCOMPARE(classifier->seen[0].width, 300);
+                QCOMPARE(classifier->seen[0].originY, 600);
+                QCOMPARE(classifier->strengths[0], 30.0);
+            }
+        }
+    }
+
+    void theDemoShowsBothTypesOfVehicle()
+    {
+        for (const std::string country : {"AM", "IR"}) {
+            const auto scene = sim::SyntheticScene::demoOf(country);
+            auto sink = std::make_shared<CollectingSink>();
+            PassagePipeline pipeline({std::make_shared<sim::SimVehicleDetector>(scene), std::make_shared<sim::SimPlateDetector>(scene),
+                                      std::make_shared<sim::SimPlateReader>(scene), std::make_shared<ByteTracker>(), sink,
+                                      std::make_shared<sim::SimVehicleClassifier>(scene)}, defaultPlateFormats());
+            std::int64_t index = 0;
+            for (std::int64_t ms = 0; ms <= scene->durationMs() + 1500; ms += 40)
+                pipeline.process(Frame{blankImage(scene->width(), scene->height(), ms), index++});
+            pipeline.flush();
+            QCOMPARE(sink->events.size(), std::size_t(5));
+            QCOMPARE(static_cast<int>(std::count_if(sink->events.begin(), sink->events.end(), [](const PassageEvent& e) { return e.vehicleType == VehicleType::Heavy; })), 1);
+            QCOMPARE(static_cast<int>(std::count_if(sink->events.begin(), sink->events.end(), [](const PassageEvent& e) { return e.vehicleType == VehicleType::Light; })), 4);
+            for (const PassageEvent& event : sink->events) {
+                QVERIFY(event.vehicleColour != VehicleColour::Undetermined);
+                if (country == "IR" && event.vehicleType == VehicleType::Heavy)
+                    QCOMPARE(event.kind, PlateKind::Public);
+            }
+        }
+    }
+
+    void theTrackerHandsOnTheVehicleClasses()
+    {
+        ByteTracker tracker;
+        TrackUpdate update;
+        for (int i = 0; i < 4; ++i)
+            update = tracker.update({{RectF{100.0, 100.0 + i, 100, 100}, 0.9F, VehicleClassScores{0.0F, 0.1F * static_cast<float>(i), 0.0F, 0.0F}}}, i * 40);
+        QCOMPARE(update.active.size(), std::size_t(1));
+        QCOMPARE(update.active[0].classes.motorcycle, 0.1F * 3.0F);
     }
 
     void aLetterOrTwoIsNotAPlate()

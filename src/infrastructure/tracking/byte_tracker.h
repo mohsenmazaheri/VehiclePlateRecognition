@@ -31,6 +31,7 @@ private:
         double vx = 0.0;
         double vy = 0.0;
         float confidence = 0.0F;
+        VehicleClassScores classes;
         int hits = 0;
         bool confirmed = false;
         std::int64_t lastSeenMs = 0;

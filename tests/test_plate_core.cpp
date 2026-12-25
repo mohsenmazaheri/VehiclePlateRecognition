@@ -1,5 +1,6 @@
 // Plate model input and output handling, checked with hand made tensors. No model runtime is needed.
 #include "domain/plate_format.h"
+#include "infrastructure/onnx/attributes_core.h"
 #include "infrastructure/onnx/plate_core.h"
 #include "infrastructure/onnx/plate_enhance.h"
 #include "infrastructure/onnx/resize.h"
@@ -7,6 +8,7 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <stdexcept>
@@ -63,6 +65,57 @@ class TestPlateCore : public QObject {
     Q_OBJECT
 
 private slots:
+    void attributesInputIsBgrAndTheMeanOfWhatEachPixelCovers()
+    {
+        // Rows alternate between two colours, so every pixel of the small picture is their mean.
+        Image image;
+        image.width = 144;
+        image.height = 288;
+        auto pixels = std::make_shared<std::vector<std::uint8_t>>();
+        for (int y = 0; y < image.height; ++y) {
+            for (int x = 0; x < image.width; ++x) {
+                const std::uint8_t red = y < 144 ? 200 : (y % 2 == 0 ? 100 : 50);
+                pixels->insert(pixels->end(), {red, 30, 0});
+            }
+        }
+        image.pixels = pixels;
+        std::vector<float> tensor;
+        attributes::prepareInput(image, 0.0, 1.0, tensor);
+        QCOMPARE(tensor.size(), std::size_t{72 * 72 * 3});
+        QCOMPARE(tensor[0], 0.0F);   // blue
+        QCOMPARE(tensor[1], 30.0F);  // green
+        QCOMPARE(tensor[2], 200.0F); // red
+        QCOMPARE(tensor.back(), 75.0F);
+        attributes::prepareInput(image, 0.5, 1.0, tensor);  // the upper half is left out
+        QCOMPARE(tensor[2], 75.0F);
+        attributes::prepareInput(image, 0.5, 0.0, tensor);  // no colour kept: all three are the gray value
+        QCOMPARE(tensor[0], 35.0F);
+        QCOMPARE(tensor[2], 35.0F);
+
+        // A vehicle far away is smaller than the input. It is stretched, without holes.
+        Image tiny = image.crop({0, 0, 10, 7});
+        attributes::prepareInput(tiny, 0.0, 1.0, tensor);
+        QVERIFY(std::all_of(tensor.begin(), tensor.end(), [i = 0](float v) mutable { return std::abs(v - std::array{0.0F, 30.0F, 200.0F}[static_cast<std::size_t>(i++ % 3)]) < 0.01F; }));
+    }
+
+    void attributesColourFollowsTheCamera()
+    {
+        QCOMPARE(attributes::saturationFor(5.0), 1.0);   // a pale road camera
+        QCOMPARE(attributes::saturationFor(30.0), 0.65); // a phone
+        QVERIFY(attributes::saturationFor(16.0) > 0.65 && attributes::saturationFor(16.0) < 1.0);
+
+        const float types[] = {0.1F, 0.1F, 0.5F, 0.3F};
+        const float whole[] = {0.6F, 0.4F, 0, 0, 0, 0, 0};
+        const float lower[] = {0.4F, 0.6F, 0, 0, 0, 0, 0};
+        const VehicleLook look = attributes::decode(types, whole, lower, 5.0);
+        QCOMPARE(look.heavy, 0.8F);
+        QCOMPARE(look.colours[0], 0.25F);  // white counts half
+        QCOMPARE(look.colours[1], 0.5F);
+        const VehicleLook night = attributes::decode(types, whole, lower, 0.0);
+        QCOMPARE(night.heavy, 0.8F);
+        QCOMPARE(night.colours[1], 0.0F);  // no colour is claimed from a black and white picture
+    }
+
     void aWideImageIsCentredWithGreyAboveAndBelow()
     {
         std::vector<float> tensor;

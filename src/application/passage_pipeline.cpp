@@ -1,5 +1,7 @@
 #include "passage_pipeline.h"
 
+#include "vehicle_look.h"
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -76,6 +78,9 @@ TrackUpdate PassagePipeline::process(const Frame& frame)
             state.vehicleImage = image.crop(track.box);
         }
     }
+
+    if (m_deps.vehicleClassifier)
+        keepWholeVehicle(image, update.active);
 
     if (m_processedFrames++ % m_config.readEveryNFrames == 0) {
         for (const Track* track : tracksInTurn(update.active, image, m_config.maxPlateReadsPerFrame, &VehicleState::lastReadFrame))
@@ -245,6 +250,37 @@ void PassagePipeline::searchPlatesForSpeed(const Image& frameImage, const std::v
     }
 }
 
+void PassagePipeline::keepWholeVehicle(const Image& frameImage, const std::vector<Track>& active)
+{
+    std::optional<double> colours;  // the same for every vehicle of this frame
+    for (const Track& track : active) {
+        VehicleState& state = m_vehicles.at(track.id);
+        if (state.emitted)
+            continue;
+        state.classes.car += track.classes.car;
+        state.classes.motorcycle += track.classes.motorcycle;
+        state.classes.bus += track.classes.bus;
+        state.classes.truck += track.classes.truck;
+        const std::pair rank{!touchesEdge(track.box, wholeOf(frameImage)), track.box.area()};
+        if (rank <= state.wholeVehicleRank)
+            continue;
+        if (!colours)
+            colours = colourStrength(frameImage);
+        state.wholeVehicleRank = rank;
+        state.wholeVehicle = frameImage.crop(track.box);
+        state.wholeVehicleColours = *colours;
+    }
+}
+
+void PassagePipeline::describeVehicle(const VehicleState& state, PassageEvent& event)
+{
+    if (!m_deps.vehicleClassifier || state.wholeVehicle.empty())
+        return;
+    const VehicleLook look = m_deps.vehicleClassifier->classify(state.wholeVehicle, state.wholeVehicleColours);
+    event.vehicleType = vehicleTypeOf(look, state.classes, event.countryCode, event.kind);
+    event.vehicleColour = vehicleColourOf(look);
+}
+
 void PassagePipeline::emitPassage(int trackId, VehicleState& state)
 {
     state.emitted = true;
@@ -285,6 +321,7 @@ void PassagePipeline::emitPassage(int trackId, VehicleState& state)
         event.status = PassageStatus::NotVisible;
         ++m_counters.notVisible;
     }
+    describeVehicle(state, event);  // after the plate, whose type tells something about the vehicle
     m_deps.sink->onPassage(event);
 }
 

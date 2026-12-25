@@ -3,6 +3,7 @@
 // Each interface has one job (ISP), and the core depends on these, never on an adapter (DIP).
 #include "types.h"
 
+#include <array>
 #include <functional>
 #include <optional>
 #include <string>
@@ -21,6 +22,23 @@ public:
     virtual ~IPlateDetector() = default;
     // Boxes are relative to the given vehicle crop.
     [[nodiscard]] virtual std::vector<Detection> detect(const Image& vehicleCrop) = 0;
+};
+
+inline constexpr std::size_t kVehicleColours = 7;
+
+// What a model makes of the picture of one vehicle.
+struct VehicleLook {
+    float heavy = 0.5F;  // chance that it is a truck or a bus
+    // Share of each colour, in the order of VehicleColour from White on. All 0 when no colour can be told.
+    std::array<float, kVehicleColours> colours{};
+};
+
+class IVehicleClassifier {
+public:
+    virtual ~IVehicleClassifier() = default;
+    // colourStrength: of the whole camera picture, see colourStrength() in application/vehicle_look.h.
+    // The same paint looks far paler through one camera than through another.
+    [[nodiscard]] virtual VehicleLook classify(const Image& vehicle, double colourStrength) = 0;
 };
 
 // Where the plate is, and what it says.
@@ -85,6 +103,8 @@ struct StoredPassage {
     PlateKind kind = PlateKind::Undetermined;
     float confidence = 0.0F;
     std::optional<double> speedKmh;
+    VehicleType vehicleType = VehicleType::Undetermined;
+    VehicleColour vehicleColour = VehicleColour::Undetermined;
     std::string vehicleImagePath;
 };
 

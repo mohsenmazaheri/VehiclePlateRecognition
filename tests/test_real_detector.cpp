@@ -2,6 +2,7 @@
 // One picture says nothing about accuracy on road video: this checks the connection is right.
 #include "application/passage_pipeline.h"
 #include "domain/plate_format.h"
+#include "infrastructure/onnx/vehicle_attributes.h"
 #include "infrastructure/onnx/yolox_detector.h"
 #include "infrastructure/qt/qt_image.h"
 #include "infrastructure/tracking/byte_tracker.h"
@@ -13,6 +14,7 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 using namespace vpr;
@@ -102,8 +104,33 @@ private slots:
         QCOMPARE(sink->events[0].status, PassageStatus::NotVisible);  // this test uses no plate models
     }
 
+    void theLookOfTheTruckIsRead()
+    {
+        const QString model = kModels + "/vehicle-attributes-recognition-barrier-0042.onnx";
+        if (!QFile::exists(model))
+            QSKIP("Model not downloaded, run scripts/fetch-dependencies.sh");
+        VehicleAttributesClassifier classifier(model.toStdWString());
+        const Image image = qt::toDomainImage(m_picture, 0);
+        const auto found = m_detector->detect(image);
+        QVERIFY(!found.empty());
+        QVERIFY(found.front().classes.truck > found.front().classes.car);
+
+        QElapsedTimer timer;
+        timer.start();
+        const VehicleLook look = classifier.classify(image.crop(found.front().box), 30.0);
+        qInfo() << "time ms" << timer.elapsed() << "heavy" << look.heavy << "colours" << look.colours[0] << look.colours[1]
+                << look.colours[2] << look.colours[3] << look.colours[4] << look.colours[5] << look.colours[6];
+        QVERIFY(look.heavy >= 0.0F && look.heavy <= 1.0F);
+        float whole = look.colours[0] * 2.0F;  // white counts half
+        for (std::size_t i = 1; i < kVehicleColours; ++i)
+            whole += look.colours[i];
+        QVERIFY(std::abs(whole - 1.0F) < 0.01F);  // the shares of a softmax output
+        QCOMPARE(classifier.classify(Image{}, 30.0).heavy, 0.5F);
+    }
+
     void aMissingModelIsReported()
     {
+        QVERIFY_THROWS_EXCEPTION(std::runtime_error, VehicleAttributesClassifier(L"does-not-exist.onnx"));
         QVERIFY_THROWS_EXCEPTION(std::runtime_error, YoloxVehicleDetector(L"does-not-exist.onnx"));
     }
 

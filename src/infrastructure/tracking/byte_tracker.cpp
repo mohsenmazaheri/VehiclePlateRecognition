@@ -42,6 +42,7 @@ void ByteTracker::associate(const std::vector<Detection>& detections, std::vecto
         }
         track.box = detections[d].box;
         track.confidence = detections[d].confidence;
+        track.classes = detections[d].classes;
         track.lastSeenMs = timestampMs;
         track.matchedNow = true;
         ++track.hits;
@@ -73,6 +74,7 @@ TrackUpdate ByteTracker::update(const std::vector<Detection>& detections, std::i
         track.predicted = track.box;
         track.start = track.box.bottomCentre();
         track.confidence = detections[d].confidence;
+        track.classes = detections[d].classes;
         track.hits = 1;
         track.confirmed = m_config.confirmHits <= 1;
         track.lastSeenMs = timestampMs;
@@ -83,7 +85,7 @@ TrackUpdate ByteTracker::update(const std::vector<Detection>& detections, std::i
     TrackUpdate out;
     for (const Internal& track : m_tracks) {
         if (track.matchedNow && track.confirmed)
-            out.active.push_back({track.id, track.box, track.confidence, track.start});
+            out.active.push_back({track.id, track.box, track.confidence, track.start, track.classes});
     }
     const auto expired = [&](const Internal& track) {
         return !track.matchedNow && timestampMs - track.lastSeenMs > m_config.maxLostMs;
