@@ -3,6 +3,7 @@
 #include "domain/ports.h"
 #include "line_crossing.h"
 #include "plate_voter.h"
+#include "speed_estimator.h"
 
 #include <memory>
 #include <optional>
@@ -19,7 +20,8 @@ struct PipelineConfig {
     int maxPlateReadsPerFrame = 0;  // 0 means every vehicle
     int graceFrames = 5;            // keep reading after the crossing, the plate is often sharpest here
     // Report at the crossing itself when the plate is already read in a configured format, and wait
-    // up to graceFrames only for vehicles that have no valid reading yet. For live displays.
+    // up to graceFrames only for vehicles that have no valid reading, or no speed when it is on. For live
+    // displays.
     bool reportWhenRead = false;
     float minPlateConfidence = 0.25F;
     // A reading below this is not trusted as a whole. A blurred plate is often read as a different plate
@@ -27,6 +29,10 @@ struct PipelineConfig {
     // reach this confidence are still kept in their places (see keepSureCharacters), so one smudged
     // character does not throw away the rest. 0 keeps every reading.
     float minReadingConfidence = 0.0F;
+    // Approximate speed from the movement of the plate, off by default. A fast vehicle is in view for a few
+    // frames only, so with speed on its plate is searched, not read, in the frames between the reads too.
+    SpeedConfig speed;
+    int maxPlateSearchesPerFrame = 2;  // for the speed only, on top of the reads
 };
 
 struct PassageCounters {
@@ -59,6 +65,8 @@ public:
     void setLine(const CountingLine& line) { m_crossing.setLine(line); }
     // Applies from the next plate read. Readings already voted on stay.
     void setMinReadingConfidence(float confidence) { m_config.minReadingConfidence = confidence; }
+    // 0 turns the speed off. Applies from the next vehicle that is reported.
+    void setCameraAngle(double degrees) { m_config.speed.cameraAngleDegrees = degrees; }
     [[nodiscard]] const CountingLine& line() const { return m_crossing.line(); }
     [[nodiscard]] const PassageCounters& counters() const { return m_counters; }
 
@@ -75,6 +83,8 @@ private:
         PlateRank plateRank{0, 0.0};
         double largestArea = 0.0;
         std::int64_t lastReadFrame = -1;
+        std::int64_t lastSearchFrame = -1;
+        SpeedEstimator speed;
         bool crossed = false;
         bool emitted = false;
         int framesSinceCrossing = 0;
@@ -82,11 +92,14 @@ private:
         CrossingDirection direction = CrossingDirection::Forward;
     };
 
-    [[nodiscard]] std::vector<const Track*> tracksToRead(const std::vector<Track>& active, const Image& image) const;
+    // The vehicles whose turn it is, `most` of them (0 means all). `lastTurn` tells when each had its last one.
+    [[nodiscard]] std::vector<const Track*> tracksInTurn(const std::vector<Track>& active, const Image& image, int most,
+                                                         std::int64_t VehicleState::*lastTurn) const;
     // Finds the plate of a vehicle. Boxes are in frame coordinates.
     [[nodiscard]] std::optional<Detection> findPlate(const Image& frameImage, const RectF& area, const Track& track,
                                                      const std::vector<Track>& active) const;
     void readPlate(const Image& frameImage, const Track& track, const std::vector<Track>& active, VehicleState& state);
+    void searchPlatesForSpeed(const Image& frameImage, const std::vector<Track>& active);
     void emitPassage(int trackId, VehicleState& state);
 
     Dependencies m_deps;

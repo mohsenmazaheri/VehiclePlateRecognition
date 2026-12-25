@@ -15,6 +15,7 @@
 
 class ImageBox;
 class Language;
+class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
@@ -41,6 +42,7 @@ public:
     void startVideo(const QString& path);
     void setCountry(const QString& code);  // "am" or "ir", others are ignored
     void setLine(double ax, double ay, double bx, double by);
+    void setCameraAngle(double degrees);  // turns the speed on, for this run only
 
 signals:
     void sourceFinished();
@@ -60,6 +62,7 @@ private:
         QString country;
         vpr::PlateKind kind = vpr::PlateKind::Undetermined;
         vpr::PassageStatus status = vpr::PassageStatus::NotVisible;
+        std::optional<double> speedKmh;
         QImage vehicle;
         QImage platePicture;
         QString vehiclePath;
@@ -82,6 +85,8 @@ private:
     [[nodiscard]] std::shared_ptr<vpr::IPlateReader> loadLatinReader();   // null when its model is missing
     [[nodiscard]] std::shared_ptr<vpr::IPlateReader> loadPersianReader();
     void applyReadingThreshold(double value);
+    [[nodiscard]] double cameraAngle() const;  // 0 when the speed is off
+    void applySpeed();
     [[nodiscard]] vpr::PlateFormatRegistry selectedFormats() const;
 
     Language& m_language;
@@ -91,11 +96,14 @@ private:
     QComboBox* m_countryBox = nullptr;
     QComboBox* m_languageBox = nullptr;
     QDoubleSpinBox* m_thresholdBox = nullptr;
+    QCheckBox* m_speedBox = nullptr;
+    QDoubleSpinBox* m_angleBox = nullptr;
     QPushButton* m_startButton = nullptr;
     QPushButton* m_stopButton = nullptr;
     QLineEdit* m_search = nullptr;
     QTableWidget* m_table = nullptr;
     QLabel* m_plateText = nullptr;
+    QLabel* m_speedText = nullptr;
     ImageBox* m_platePhoto = nullptr;
     ImageBox* m_vehiclePhoto = nullptr;
     QLabel* m_counters = nullptr;

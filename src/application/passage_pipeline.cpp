@@ -78,9 +78,11 @@ TrackUpdate PassagePipeline::process(const Frame& frame)
     }
 
     if (m_processedFrames++ % m_config.readEveryNFrames == 0) {
-        for (const Track* track : tracksToRead(update.active, image))
+        for (const Track* track : tracksInTurn(update.active, image, m_config.maxPlateReadsPerFrame, &VehicleState::lastReadFrame))
             readPlate(image, *track, update.active, m_vehicles.at(track->id));
     }
+    if (m_config.speed.enabled())
+        searchPlatesForSpeed(image, update.active);
 
     for (const LineCrossing& crossing : m_crossing.update(update.active, image.width, image.height)) {
         VehicleState& state = m_vehicles.at(crossing.trackId);
@@ -96,7 +98,9 @@ TrackUpdate PassagePipeline::process(const Frame& frame)
             continue;
         const auto vote = m_config.reportWhenRead && state.voter.hasReadings() ? state.voter.result() : std::nullopt;
         const bool readAlready = vote && vote->valid;
-        if (readAlready || state.framesSinceCrossing++ >= m_config.graceFrames)
+        // A fast vehicle often gives its last views just after the line, so its speed may need these frames.
+        const bool complete = readAlready && (!m_config.speed.enabled() || state.speed.kilometresPerHour(m_config.speed));
+        if (complete || state.framesSinceCrossing++ >= m_config.graceFrames)
             emitPassage(track.id, state);
     }
 
@@ -120,14 +124,15 @@ void PassagePipeline::flush()
     }
 }
 
-std::vector<const Track*> PassagePipeline::tracksToRead(const std::vector<Track>& active, const Image& image) const
+std::vector<const Track*> PassagePipeline::tracksInTurn(const std::vector<Track>& active, const Image& image, int most,
+                                                        std::int64_t VehicleState::*lastTurn) const
 {
     std::vector<const Track*> waiting;
     for (const Track& track : active) {
         if (!m_vehicles.at(track.id).emitted)
             waiting.push_back(&track);
     }
-    const auto limit = static_cast<std::size_t>(m_config.maxPlateReadsPerFrame);
+    const auto limit = static_cast<std::size_t>(most);
     if (limit == 0 || waiting.size() <= limit)
         return waiting;
 
@@ -147,8 +152,8 @@ std::vector<const Track*> PassagePipeline::tracksToRead(const std::vector<Track>
 
     const std::size_t nearest = std::min(waiting.size(), limit * kVehiclesTakingTurns);
     std::stable_sort(waiting.begin(), waiting.begin() + static_cast<std::ptrdiff_t>(nearest),
-                     [this](const Track* a, const Track* b) {
-                         return m_vehicles.at(a->id).lastReadFrame < m_vehicles.at(b->id).lastReadFrame;
+                     [this, lastTurn](const Track* a, const Track* b) {
+                         return m_vehicles.at(a->id).*lastTurn < m_vehicles.at(b->id).*lastTurn;
                      });
     waiting.resize(limit);
     return waiting;
@@ -185,6 +190,7 @@ void PassagePipeline::readPlate(const Image& frameImage, const Track& track, con
         if (const auto wider = findPlate(frameImage, grown(track.box, 0.15, 0.1), track, active))
             found = wider;
     }
+    state.speed.add(frameImage.timestampMs, found->box, frameImage.width, frameImage.height);
 
     const Image surroundings = frameImage.crop(grown(found->box, 0.4, 0.6));
     const double offsetX = surroundings.originX - frameImage.originX;
@@ -227,6 +233,18 @@ void PassagePipeline::readPlate(const Image& frameImage, const Track& track, con
         state.voter.add(*reading);
 }
 
+void PassagePipeline::searchPlatesForSpeed(const Image& frameImage, const std::vector<Track>& active)
+{
+    for (const Track* track : tracksInTurn(active, frameImage, m_config.maxPlateSearchesPerFrame, &VehicleState::lastSearchFrame)) {
+        VehicleState& state = m_vehicles.at(track->id);
+        state.lastSearchFrame = m_processedFrames;
+        if (state.lastReadFrame == m_processedFrames)
+            continue;  // just found for reading
+        if (const auto plate = findPlate(frameImage, track->box, *track, active))
+            state.speed.add(frameImage.timestampMs, plate->box, frameImage.width, frameImage.height);
+    }
+}
+
 void PassagePipeline::emitPassage(int trackId, VehicleState& state)
 {
     state.emitted = true;
@@ -237,6 +255,7 @@ void PassagePipeline::emitPassage(int trackId, VehicleState& state)
     event.direction = state.direction;
     event.vehicleImage = state.vehicleImage;
     event.plateImage = state.plateImage;
+    event.speedKmh = state.speed.kilometresPerHour(m_config.speed);
 
     if (const auto vote = state.voter.result(); vote && vote->valid) {
         event.status = PassageStatus::Read;

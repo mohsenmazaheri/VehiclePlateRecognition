@@ -123,6 +123,13 @@ void PipelineWorker::setMinReadingConfidence(double confidence)
         m_pipeline->setMinReadingConfidence(m_config.minReadingConfidence);
 }
 
+void PipelineWorker::setCameraAngle(double degrees)
+{
+    m_config.speed.cameraAngleDegrees = degrees;
+    if (m_pipeline)
+        m_pipeline->setCameraAngle(degrees);
+}
+
 void PipelineWorker::finish()
 {
     for (;;) {

@@ -2,6 +2,7 @@
 #include "application/line_crossing.h"
 #include "application/passage_pipeline.h"
 #include "application/plate_voter.h"
+#include "application/speed_estimator.h"
 #include "domain/plate_format.h"
 #include "infrastructure/tracking/byte_tracker.h"
 #include "simulation/synthetic_scene.h"
@@ -9,7 +10,9 @@
 #include <QtTest>
 
 #include <algorithm>
+#include <cmath>
 #include <map>
+#include <numbers>
 #include <optional>
 
 using namespace vpr;
@@ -114,6 +117,60 @@ public:
     RectF widened;
     RectF seen;
     int surroundingsWidth = 0;
+};
+
+// A camera above a straight road, and a plate that comes towards it. Gives the box the plate has in the picture.
+struct RoadCamera {
+    double angle = 36.0;       // horizontal view
+    double tilt = 20.0;        // down
+    double yaw = 0.0;          // of the road against the camera
+    double height = 6.0;       // above the plate
+    int width = 1920;
+    int pictureHeight = 1080;
+
+    // `ahead` metres along the road from the foot of the camera.
+    [[nodiscard]] RectF plateBox(double ahead, double aside = 0.0) const
+    {
+        const double rad = std::numbers::pi / 180.0;
+        const double focal = width / 2.0 / std::tan(angle / 2.0 * rad);
+        const auto project = [&](double across, double up) {
+            const double sideways = (aside + across) * std::cos(yaw * rad) + ahead * std::sin(yaw * rad);
+            const double forward = ahead * std::cos(yaw * rad) - (aside + across) * std::sin(yaw * rad);
+            const double down = height - up;
+            const double depth = forward * std::cos(tilt * rad) + down * std::sin(tilt * rad);
+            const double low = down * std::cos(tilt * rad) - forward * std::sin(tilt * rad);
+            return PointF{width / 2.0 + focal * sideways / depth, pictureHeight / 2.0 + focal * low / depth};
+        };
+        const PointF corners[] = {project(-0.26, 0.055), project(0.26, 0.055), project(-0.26, -0.055), project(0.26, -0.055)};
+        double left = 1e9, right = -1e9, top = 1e9, bottom = -1e9;
+        for (const PointF& p : corners) {
+            left = std::min(left, p.x);
+            right = std::max(right, p.x);
+            top = std::min(top, p.y);
+            bottom = std::max(bottom, p.y);
+        }
+        return {left, top, right - left, bottom - top};
+    }
+
+    // Views of a vehicle at `kmh`, one per `stepMs`. `noise` changes the width of the boxes by turns.
+    [[nodiscard]] SpeedEstimator watch(double kmh, double from, int frames, int stepMs, double noise = 0.0) const
+    {
+        SpeedEstimator speed;
+        for (int i = 0; i < frames; ++i) {
+            RectF box = plateBox(from - kmh / 3.6 * i * stepMs / 1000.0);
+            box.w *= 1.0 + noise * ((i * 7) % 5 - 2) / 2.0;
+            speed.add(i * stepMs, box, width, pictureHeight);
+        }
+        return speed;
+    }
+
+    [[nodiscard]] SpeedConfig config() const
+    {
+        SpeedConfig config;
+        config.cameraAngleDegrees = angle;
+        config.boxMargin = 0.0;  // these boxes fit exactly
+        return config;
+    }
 };
 
 PlateReading perCharacter(const std::u32string& text, std::vector<float> scores)
@@ -943,6 +1000,118 @@ private slots:
         QCOMPARE(sink->events.size(), std::size_t{1});
         QCOMPARE(sink->events[0].plateText, std::string("34AB567"));
         QVERIFY(sink->events[0].plateImage.width < 60);  // the picture of the small, whole plate
+    }
+
+    void speedFollowsFromThePlateAsRuler()
+    {
+        for (const double kmh : {15.0, 50.0, 110.0}) {
+            const RoadCamera phone;
+            const int frames = kmh < 20.0 ? 15 : 6;  // a slow vehicle must be watched longer
+            const auto speed = phone.watch(kmh, 22.0, frames, 40).kilometresPerHour(phone.config());
+            QVERIFY(speed);
+            QVERIFY2(std::abs(*speed - kmh) < 0.02 * kmh, qPrintable(QString::number(*speed)));
+        }
+        RoadCamera road;  // a long lens, as road cameras have
+        road.angle = 10.0;
+        road.tilt = 16.0;
+        const auto speed = road.watch(90.0, 23.0, 5, 40).kilometresPerHour(road.config());
+        QVERIFY(speed);
+        QVERIFY2(std::abs(*speed - 90.0) < 2.0, qPrintable(QString::number(*speed)));
+    }
+
+    void aRoadThatRunsAsideKeepsItsSpeed()
+    {
+        RoadCamera camera;
+        camera.yaw = -18.0;
+        const auto speed = camera.watch(40.0, 20.0, 10, 33).kilometresPerHour(camera.config());
+        QVERIFY(speed);
+        QVERIFY2(std::abs(*speed - 40.0) < 2.0, qPrintable(QString::number(*speed)));
+    }
+
+    void aStandingVehicleHasNoSpeed()
+    {
+        const RoadCamera camera;
+        const auto speed = camera.watch(0.0, 18.0, 20, 40, 0.01).kilometresPerHour(camera.config());
+        QVERIFY(speed);
+        QVERIFY2(*speed < 2.0, qPrintable(QString::number(*speed)));
+    }
+
+    void oneWrongPlateDoesNotSpoilTheSpeed()
+    {
+        const RoadCamera camera;
+        SpeedEstimator speed;
+        for (int i = 0; i < 15; ++i) {
+            RectF box = camera.plateBox(24.0 - 10.0 * i * 0.04);
+            if (i == 6)
+                box = {300.0, 200.0, 60.0, 14.0};  // the plate of another vehicle
+            speed.add(i * 40, box, camera.width, camera.pictureHeight);
+        }
+        const auto result = speed.kilometresPerHour(camera.config());
+        QVERIFY(result);
+        QVERIFY2(std::abs(*result - 36.0) < 1.5, qPrintable(QString::number(*result)));
+    }
+
+    void unevenBoxesOfALongLensStillGiveTheSpeed()
+    {
+        // Five views 1/15 second apart whose widths differ by up to 3%, as on real road cameras. The widths
+        // alone would be far off, the place of the plate in the picture holds the answer steady.
+        RoadCamera road;
+        road.angle = 10.0;
+        road.tilt = 16.0;
+        const auto speed = road.watch(75.0, 23.5, 5, 67, 0.03).kilometresPerHour(road.config());
+        QVERIFY(speed);
+        QVERIFY2(std::abs(*speed - 75.0) < 8.0, qPrintable(QString::number(*speed)));
+    }
+
+    void speedIsLeftOutWhenItCannotBeKnown()
+    {
+        const RoadCamera camera;
+        const SpeedConfig on = camera.config();
+        QVERIFY(!camera.watch(50.0, 22.0, 6, 40).kilometresPerHour(SpeedConfig{}));  // no camera angle
+        QVERIFY(!camera.watch(50.0, 22.0, 3, 80).kilometresPerHour(on));             // too few views
+        QVERIFY(!camera.watch(15.0, 22.0, 6, 40).kilometresPerHour(on));             // too little movement
+        QVERIFY(!camera.watch(50.0, 22.0, 4, 40, 0.25).kilometresPerHour(on));       // too uneven
+
+        SpeedEstimator twoLines;  // a square plate has another width
+        SpeedEstimator cut;       // and a cut one shows only part of it
+        for (int i = 0; i < 6; ++i) {
+            twoLines.add(i * 40, {500.0, 300.0 + 20 * i, 90.0, 55.0}, 1920, 1080);
+            cut.add(i * 40, {0.0, 300.0 + 20 * i, 90.0, 22.0}, 1920, 1080);
+        }
+        QVERIFY(!twoLines.kilometresPerHour(on));
+        QVERIFY(!cut.kilometresPerHour(on));
+    }
+
+    void thePipelineReportsSpeedOnlyWhenAsked()
+    {
+        const RoadCamera camera;
+        for (const double angle : {0.0, 36.0}) {
+            auto vehicles = std::make_shared<FixedVehicles>(std::vector<Detection>{});
+            auto plates = std::make_shared<ScriptedPlates>();
+            auto sink = std::make_shared<CollectingSink>();
+            PipelineConfig config;
+            config.maxPlateReadsPerFrame = 1;
+            config.line = CountingLine{{0.0, 0.8}, {1.0, 0.8}};
+            config.speed = camera.config();
+            config.speed.cameraAngleDegrees = 0.0;
+            PassagePipeline pipeline({vehicles, plates, std::make_shared<FixedReader>(), std::make_shared<PassThroughTracker>(), sink},
+                                     defaultPlateFormats(), config);
+            pipeline.setCameraAngle(angle);
+            const Image road = blankImage(camera.width, camera.pictureHeight);
+            for (int i = 0; i < 40; ++i) {
+                const RectF plate = camera.plateBox(24.0 - 10.0 * i * 0.04);
+                const RectF car{plate.x - 100.0, plate.y - 200.0, plate.w + 200.0, plate.h + 230.0};
+                vehicles->detections = {{car, 0.9F}};
+                plates->boxes = {{RectF{plate.x - std::floor(car.x), plate.y - std::floor(car.y), plate.w, plate.h}, 0.9F}};
+                Image image = road;
+                image.timestampMs = i * 40;
+                pipeline.process(Frame{image, i});
+            }
+            QCOMPARE(sink->events.size(), std::size_t(1));
+            QCOMPARE(sink->events[0].speedKmh.has_value(), angle > 0.0);
+            if (angle > 0.0)
+                QVERIFY2(std::abs(*sink->events[0].speedKmh - 36.0) < 2.0, qPrintable(QString::number(*sink->events[0].speedKmh)));
+        }
     }
 
     void aLetterOrTwoIsNotAPlate()

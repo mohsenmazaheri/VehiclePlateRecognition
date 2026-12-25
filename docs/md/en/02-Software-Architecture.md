@@ -13,7 +13,7 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 | Layer | Folder | Contains | May depend on |
 | --- | --- | --- | --- |
 | Domain | src/domain | Images, tracks, events, ports, plate formats | Standard library only |
-| Application | src/application | PassagePipeline, LineCrossingDetector, PlateVoter, CombinedPlateReader | Domain |
+| Application | src/application | PassagePipeline, LineCrossingDetector, PlateVoter, CombinedPlateReader, SpeedEstimator | Domain |
 | Tracking adapter | src/infrastructure/tracking | ByteTracker | Domain |
 | Qt adapters | src/infrastructure/qt | Frame sources, output files, SQLite, worker thread | Application, Qt |
 | ONNX adapter | src/infrastructure/onnx | YoloxVehicleDetector, YoloV9PlateDetector, SlotPlateReader, CtcPlateReader, model input and output, plate clean up | Domain, ONNX Runtime |
@@ -46,6 +46,7 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 - The photos come from the view that shows the most of the plate: a reading that fits a format fully, then partly, then any plate, and last one cut by the picture edge. Among equal views the largest clear one wins. The plate photo has a margin of 6 percent at the sides and 15 percent above and below. Until a plate is found, the vehicle photo is the largest view of the vehicle.
 - A vehicle crosses when the bottom centre of its box changes side of the line, within the ends of the line.
 - Reading continues for 5 more frames by default, then one event is produced. If the track ends sooner, the event is produced then. The test application turns on immediate reporting: when the plate is already read in a configured format at the crossing, the event is produced in the crossing frame, and only vehicles without a valid reading wait up to 5 frames. The plate, the plate photo and the vehicle photo show in the application at once, and the table lists the passages of this run only. Search finds earlier stored results.
+- Speed is off by default. When it is on, plates are also searched, but not read, in the frames between the reads, for up to two vehicles per frame. A vehicle whose plate is read but whose speed is not known yet is reported up to 5 frames later. Section 12.4 describes the method.
 
 ## 5. Design decisions
 
@@ -67,6 +68,8 @@ Dependencies point inwards only. An automated test fails the build when an inclu
 | Plate type from the letter | Public (ع) and taxi (ت) plates of Iran have the layout of private ones. Each is a format of its own with a type. When the letter was not read, the type is left open and never guessed as private |
 | Formats defined as data | A new country needs a definition, not new core code |
 | Line in normalized coordinates | It survives a change of resolution |
+| Plate as the ruler for speed | Nothing has to be measured on the road, and it works for a camera that is moved. It needs one number, the view angle of the camera |
+| No speed rather than a doubtful one | Few or uneven views give no speed. An empty field is honest, a wrong number is not |
 
 ## 6. How SOLID is applied
 
@@ -122,10 +125,10 @@ The test application is in English, Persian and Armenian, and the language can b
 
 | Check | Covers | Status |
 | --- | --- | --- |
-| test_core, 57 tests | Formats, plate types, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, partly read plates, immediate reporting at the crossing, joining two readers, plates cut by the picture edge, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_core, 64 tests | Formats, plate types, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, partly read plates, immediate reporting at the crossing, joining two readers, plates cut by the picture edge, speed from a simulated camera, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_plate_core, 28 tests | Plate model input preparation, box decoding, reader config, text decoding, Persian alphabet, wrong shapes, label list and CTC decoding, the clean up steps of the Persian reader, the Persian character finder | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_real_plates, 6 tests | Real plate models, all five, load and run. With hand checked photos in data/plate-samples, every plate must be read right | Passing on the same setup with 14 of 14 photos read right. The photo part skips on CI because the photos are private |
-| test_qt_adapters, 7 tests | Image conversion, a file that waits so no frame is lost, output files, database, an older database that gets the plate type, deletion, full chain on a thread | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_qt_adapters, 7 tests | Image conversion, a file that waits so no frame is lost, output files, database, an older database that gets the plate type and the speed, deletion, full chain on a thread | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_yolox_core, 7 tests | YOLOX input preparation, output decoding, overlap removal, wrong shapes | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_real_detector, 3 tests | Real YOLOX-S on one sample picture, real detections crossing the line | Passing on the same setup, skipped when the model is not downloaded |
 | test_video_file, 1 test | A generated MP4 through decoder, worker thread, YOLOX, tracker and line | Passing on the same setup, skipped when the model is not downloaded or no encoder exists |
@@ -222,3 +225,23 @@ On 24 December 2026 the public (ع) and taxi (ت) plates of Iran became types of
 - Knowing the format also helps the reading: in four of these plates it removed a character too many or kept the place of a missing one.
 - The 6 that stay unknown are plates cut or misread, and one blue plate with the letter ث.
 - Three Yerevan videos with 127 crossings were run again with Armenia chosen. Every result was the same.
+
+### 12.4 Approximate speed
+
+Since 25 December 2026 the speed of a vehicle can be estimated from the movement of its plate. One line plates of both countries are 0.52 m wide. With the horizontal view angle of the camera, the width of the plate in the picture gives its distance, and its place in the picture gives the direction. The program looks for the steady movement that explains place and width in all views of the last 1.5 seconds together. The angle at which the plate is seen on a road that runs aside is taken into account, and views that do not fit, such as the plate of another vehicle, are left out.
+
+The time a front and a rear wheel need to pass the same point of the road gives the speed from the known wheelbase, without the camera angle. This was compared for four cars in two phone videos from Yerevan.
+
+| Car | Wheelbase | Speed from the wheels | Speed from the plate at 36 degrees |
+| --- | --- | --- | --- |
+| Toyota Prado | 2.79 m | 16.7 km/h | 17.1 km/h |
+| Tesla Model 3 | 2.875 m | 13.8 km/h | 14.4 km/h |
+| Mercedes GLS | 3.075 m | 16.6 km/h | 16.7 km/h |
+| Lada Priora | 2.492 m | 13.5 km/h | 14.5 km/h |
+
+- The angle of 36 degrees was chosen with the first two cars, so only the last two are an independent check. All four are slow. The two methods also look at slightly different moments, while the cars speed up or slow down. This is a first check and not a measured accuracy.
+- The angle matters most. At 60 degrees the Prado would read about 11 km/h and at 20 degrees about 28 km/h.
+- The view angle of the Iranian cameras is not known. With 10 degrees, a guess, speeds were 48 to 105 km/h with a middle value near 72, so the numbers look like a road, but they are not verified. The time between frames also comes from the file, which says 15 frames per second.
+- A fast vehicle is seen in only 3 to 6 frames there. With speed on, 104 of 136 vehicles with a plate got a speed in parts of two Iranian videos, and 27 of 30 in parts of two Yerevan videos. The others stay empty: fewer than four views, two line plates, or a standard error above 15% and 3 km/h.
+- In these parts every plate text and result was the same with speed on and off. In busy city traffic the extra search cost about 35 ms per frame on the development laptop.
+- Limits: the camera stands still and is not tilted sideways, the lens has no strong distortion, and a vehicle that brakes hard within the 1.5 seconds gets a value in between. The speed is for information and not for enforcement.

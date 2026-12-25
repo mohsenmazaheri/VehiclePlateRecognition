@@ -19,6 +19,7 @@
 #endif
 
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QDebug>
@@ -105,6 +106,15 @@ QString leftToRight(const QString& text)
 constexpr double kDefaultReadingThreshold = 0.75;
 const QString kThresholdKey = QStringLiteral("readingThreshold");
 
+// The speed is off until it is asked for, because it needs the view angle of the camera. 36 degrees is the
+// angle found for the phone videos from Yerevan; every other camera has its own.
+constexpr double kDefaultCameraAngle = 36.0;
+const QString kSpeedKey = QStringLiteral("speed");
+const QString kCameraAngleKey = QStringLiteral("cameraAngle");
+
+constexpr int kSpeedColumn = 4;
+constexpr int kStatusColumn = 5;
+
 QSettings settings()
 {
     return QSettings(QStringLiteral("VehiclePlateRecognition"), QStringLiteral("test-ui"));
@@ -119,6 +129,11 @@ QString statusText(PassageStatus status)
     case PassageStatus::PartlyRead: return MainWindow::tr("Partly read");
     }
     return {};
+}
+
+QString speedText(const std::optional<double>& kmh)
+{
+    return kmh ? MainWindow::tr("%L1 km/h").arg(qRound(*kmh)) : QString();
 }
 
 QString kindText(PlateKind kind)
@@ -195,6 +210,15 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
     m_thresholdBox->setDecimals(2);
     m_thresholdBox->setValue(settings().value(kThresholdKey, kDefaultReadingThreshold).toDouble());
     m_toolbar->addWidget(m_thresholdBox);
+    m_speedBox = new QCheckBox(this);
+    m_speedBox->setChecked(settings().value(kSpeedKey, false).toBool());
+    m_toolbar->addWidget(m_speedBox);
+    m_angleBox = new QDoubleSpinBox(this);
+    m_angleBox->setRange(2.0, 120.0);
+    m_angleBox->setDecimals(1);
+    m_angleBox->setSuffix(QStringLiteral("°"));
+    m_angleBox->setValue(settings().value(kCameraAngleKey, kDefaultCameraAngle).toDouble());
+    m_toolbar->addWidget(m_angleBox);
     m_startButton = new QPushButton(this);
     m_stopButton = new QPushButton(this);
     m_stopButton->setEnabled(false);
@@ -219,15 +243,20 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
     m_plateText->setFont(plateFont);
     m_plateText->setAlignment(Qt::AlignCenter);
     m_plateText->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_speedText = new QLabel(this);
+    QFont speedFont = m_speedText->font();
+    speedFont.setPointSizeF(speedFont.pointSizeF() * 1.3);
+    m_speedText->setFont(speedFont);
+    m_speedText->setAlignment(Qt::AlignCenter);
     m_platePhoto = new ImageBox(QString(), this);
     m_platePhoto->setFixedHeight(70);
     m_vehiclePhoto = new ImageBox(QString(), this);
     m_vehiclePhoto->setMinimumHeight(200);
     m_search = new QLineEdit(this);
     m_search->setClearButtonEnabled(true);
-    m_table = new QTableWidget(0, 5, this);
+    m_table = new QTableWidget(0, 6, this);
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    m_table->horizontalHeader()->setStretchLastSection(true);  // the plate is always shown whole
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -238,6 +267,7 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
     auto* side = new QWidget(this);
     auto* sideLayout = new QVBoxLayout(side);
     sideLayout->addWidget(m_plateText);
+    sideLayout->addWidget(m_speedText);
     sideLayout->addWidget(m_platePhoto);
     sideLayout->addWidget(m_vehiclePhoto, 2);
     sideLayout->addWidget(m_search);
@@ -249,6 +279,7 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
     splitter->addWidget(side);
     splitter->setStretchFactor(0, 3);
     splitter->setStretchFactor(1, 2);
+    splitter->setSizes({780, 420});  // wide enough for every column of the table
     setCentralWidget(splitter);
 
     connect(m_startButton, &QPushButton::clicked, this, &MainWindow::start);
@@ -260,12 +291,21 @@ MainWindow::MainWindow(Language& language, const QString& dataDirectory, QWidget
     });
     connect(m_table, &QTableWidget::itemSelectionChanged, this, &MainWindow::showSelectedPassage);
     connect(m_thresholdBox, &QDoubleSpinBox::valueChanged, this, &MainWindow::applyReadingThreshold);
+    connect(m_speedBox, &QCheckBox::toggled, this, [this](bool on) {
+        settings().setValue(kSpeedKey, on);
+        applySpeed();
+    });
+    connect(m_angleBox, &QDoubleSpinBox::valueChanged, this, [this](double degrees) {
+        settings().setValue(kCameraAngleKey, degrees);
+        applySpeed();
+    });
     // The translators send QEvent::LanguageChange, which reaches changeEvent() below.
     connect(m_languageBox, &QComboBox::currentIndexChanged, this,
             [this](int index) { m_language.apply(m_languageBox->itemData(index).toString()); });
 
     m_status = [] { return tr("Ready. Drag either end of the yellow line to move it."); };
     retranslate();
+    applySpeed();
     clearRun();  // the list shows this run only, stored passages are reached through search
 }
 
@@ -298,18 +338,26 @@ void MainWindow::retranslate()
     m_thresholdBox->setToolTip(tr("A plate is read in full only when every character is at least this sure. Characters below it "
                                   "are shown as ? in their places. Lower reads more of dirty plates but makes more mistakes. "
                                   "A change applies at once, also while a video runs."));
+    m_speedBox->setText(tr("Speed"));
+    m_speedBox->setToolTip(tr("Shows the approximate speed of each vehicle, from the size and movement of its plate. "
+                              "It needs the right camera angle and is not for speed enforcement."));
+    m_angleBox->setPrefix(tr("Camera angle: "));
+    m_angleBox->setToolTip(tr("How wide the camera sees, from the left to the right edge of the picture. It follows from the lens: "
+                              "a long lens has a small angle. If you know the true speed of one vehicle, change the angle until "
+                              "it is shown: a smaller angle gives a higher speed. A change applies from the next vehicle."));
     m_startButton->setText(tr("Start"));
     m_stopButton->setText(tr("Stop"));
     m_platePhoto->setPlaceholder(tr("Plate photo"));
     m_vehiclePhoto->setPlaceholder(tr("Vehicle photo appears when a vehicle crosses the line"));
     m_search->setPlaceholderText(tr("Search stored plates"));
-    m_table->setHorizontalHeaderLabels({tr("Time"), tr("Plate"), tr("Country"), tr("Type"), tr("Status")});
+    m_table->setHorizontalHeaderLabels({tr("Time"), tr("Plate"), tr("Country"), tr("Type"), tr("Speed"), tr("Status")});
 
     if (m_shown) {
         const ShownPassage shown = *m_shown;  // showPassage() replaces m_shown
         showPassage(shown);
     } else {
         m_plateText->setText(tr("No passage yet"));
+        m_speedText->clear();
         m_vehiclePhoto->clear();
         m_platePhoto->clear();
     }
@@ -379,6 +427,7 @@ void MainWindow::start()
         config.maxPlateReadsPerFrame = 1;
         config.minReadingConfidence = static_cast<float>(m_thresholdBox->value());
     }
+    config.speed.cameraAngleDegrees = cameraAngle();
     config.line = CountingLine{{m_view->lineA().x(), m_view->lineA().y()}, {m_view->lineB().x(), m_view->lineB().y()}};
     clearRun();
     m_worker = std::make_unique<qt::PipelineWorker>(factory, selectedFormats(), config, source->canWait());
@@ -561,7 +610,10 @@ void MainWindow::fillRow(int row, const ShownPassage& passage)
     m_table->setItem(row, 1, new QTableWidgetItem(leftToRight(passage.plate)));
     m_table->setItem(row, 2, new QTableWidgetItem(passage.country));
     m_table->setItem(row, 3, new QTableWidgetItem(kindText(passage.kind)));
-    m_table->setItem(row, 4, new QTableWidgetItem(statusText(passage.status)));
+    // Only the number, the unit stands under the plate above and would push the status out of view.
+    m_table->setItem(row, kSpeedColumn,
+                     new QTableWidgetItem(passage.speedKmh ? QLocale().toString(qRound(*passage.speedKmh)) : QString()));
+    m_table->setItem(row, kStatusColumn, new QTableWidgetItem(statusText(passage.status)));
 }
 
 // Without search text the table lists this run, newest first. With it, the store of the chosen source.
@@ -590,6 +642,7 @@ void MainWindow::showRows()
         passage.country = QString::fromStdString(row.countryCode);
         passage.kind = row.kind;
         passage.status = row.status;
+        passage.speedKmh = row.speedKmh;
         passage.vehiclePath = QString::fromStdString(row.vehicleImagePath);
         m_searchResults.push_back(std::move(passage));
     }
@@ -606,6 +659,7 @@ void MainWindow::addPassage(const PassageEvent& event)
     passage.country = QString::fromStdString(event.countryCode);
     passage.kind = event.kind;
     passage.status = event.status;
+    passage.speedKmh = event.speedKmh;
     // Kept small, a long run holds hundreds of these.
     const QImage vehicle = qt::toQImage(event.vehicleImage);
     passage.vehicle = vehicle.width() > 480 ? vehicle.scaledToWidth(480, Qt::SmoothTransformation) : vehicle;
@@ -626,6 +680,8 @@ void MainWindow::showPassage(const ShownPassage& passage)
     m_shown = passage;
     m_plateText->setText(passage.plate.isEmpty() ? statusText(passage.status)
                                                  : leftToRight(QStringLiteral("%1   %2").arg(passage.plate, passage.country)));
+    // "About", because it is an estimate. Empty when the views of the plate did not allow one.
+    m_speedText->setText(passage.speedKmh ? QStringLiteral("≈ ") + speedText(passage.speedKmh) : QString());
     QImage vehicle = passage.vehicle;
     QImage plate = passage.platePicture;
     if (vehicle.isNull() && !passage.vehiclePath.isEmpty()) {
@@ -658,6 +714,7 @@ void MainWindow::clearRun()
     m_shown.reset();
     m_dropped = 0;
     m_plateText->setText(tr("No passage yet"));
+    m_speedText->clear();
     m_vehiclePhoto->clear();
     m_platePhoto->clear();
     showCounters({});
@@ -680,6 +737,31 @@ void MainWindow::applyReadingThreshold(double value)
     if (m_worker && !m_demoRun)  // the demo's scripted readings do not use the threshold
         QMetaObject::invokeMethod(m_worker.get(), [worker = m_worker.get(), value]() { worker->setMinReadingConfidence(value); },
                                   Qt::QueuedConnection);
+}
+
+double MainWindow::cameraAngle() const
+{
+    return m_speedBox->isChecked() ? m_angleBox->value() : 0.0;
+}
+
+void MainWindow::applySpeed()
+{
+    const bool on = m_speedBox->isChecked();
+    m_angleBox->setEnabled(on);
+    m_speedText->setVisible(on);
+    m_table->setColumnHidden(kSpeedColumn, !on);
+    if (m_worker)
+        QMetaObject::invokeMethod(m_worker.get(), [worker = m_worker.get(), angle = cameraAngle()]() { worker->setCameraAngle(angle); },
+                                  Qt::QueuedConnection);
+}
+
+void MainWindow::setCameraAngle(double degrees)
+{
+    const QSignalBlocker speedBlocker(m_speedBox);
+    const QSignalBlocker angleBlocker(m_angleBox);
+    m_speedBox->setChecked(true);
+    m_angleBox->setValue(degrees);
+    applySpeed();
 }
 
 bool MainWindow::iranSelected() const

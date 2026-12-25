@@ -26,6 +26,7 @@ add_library(vpr_application STATIC
     src/application/line_crossing.cpp
     src/application/plate_voter.cpp
     src/application/passage_pipeline.cpp
+    src/application/speed_estimator.cpp
     src/application/combined_plate_reader.cpp)
 target_link_libraries(vpr_application PUBLIC vpr_domain)
 

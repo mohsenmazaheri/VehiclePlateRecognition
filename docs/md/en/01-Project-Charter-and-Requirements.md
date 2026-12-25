@@ -22,6 +22,7 @@ The architecture, tracker, line crossing, plate voting, storage, camera sources 
 - Public (ع) and taxi (ت) plates of Iran, read and reported as types of their own since 24 December 2026.
 - Daylight with good light, city streets up to about 60 km/h, several lanes at once, a fixed phone camera.
 - Video file, webcam and RTSP stream as image sources.
+- Approximate speed of each vehicle, for a camera whose view angle is known. For information only, not for speed enforcement.
 - Automatic use of a GPU when present, otherwise the CPU.
 - Windows and Linux.
 
@@ -74,6 +75,7 @@ Values marked as proposed were suggested during planning and are the working ass
 | F11 | Output through a C++ callback, JSON file and photos | Done |
 | F12 | Store events in a local database, searchable in the application | Done |
 | F13 | Delete stored events and photos after a set period | Done, 30 days in the test application |
+| F14 | Approximate speed of each vehicle from the movement of its plate, off by default | Done. Checked against the wheels of four vehicles in Yerevan. Not checked on Iranian footage, because the view angle of those cameras is not known |
 
 ## 7. Non functional requirements
 

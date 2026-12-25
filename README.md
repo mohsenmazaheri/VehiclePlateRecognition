@@ -54,12 +54,17 @@ The Type column says whether a plate is private, public or taxi.
 The reading threshold next to it (0.75 by default) sets how sure each character must be. Characters below it show as `?` in
 their places. A lower value reads more of dirty plates but makes more mistakes. A change applies at once, also while a video
 runs, and is kept for the next start.
+Tick **Speed** to see the approximate speed of each vehicle in km/h. The plate serves as a ruler, because its real width is known, so
+the program needs the horizontal view angle of the camera, set in **Camera angle** next to it: `2 * atan(sensor width / (2 * focal length))`.
+If the lens is not known, change the angle until a vehicle of known speed reads right; a smaller angle gives a higher speed. The
+36 degrees it starts with fit the phone videos from Yerevan only. The camera must stand still and level. The speed stays empty when the
+plate was seen too briefly or has two lines. It is an estimate and must not be used for speed enforcement.
 A video file waits for the analysis, so no frame is skipped and a slow computer plays it slower than real time. A live camera
 cannot wait: frames are dropped when the computer is busy, and the counter below the table shows how many.
 When a vehicle crosses the line, its plate text, plate photo and vehicle photo show at once and a row is added to the table.
 The table lists the passages of the current run; type in the search box to find stored passages of earlier runs.
 The window is in English, Persian and Armenian: choose the language at the right end of the toolbar, also while a video runs.
-Options: `--language en|fa|hy` sets the language, `--country am|ir` the country, `--video <file>` starts a file directly, `--line ax,ay,bx,by` places the line (0 to 1 of the picture), `--data-dir <folder>`
+Options: `--language en|fa|hy` sets the language, `--country am|ir` the country, `--camera-angle <degrees>` turns the speed on, `--video <file>` starts a file directly, `--line ax,ay,bx,by` places the line (0 to 1 of the picture), `--data-dir <folder>`
 keeps passages and photos there, and `--quit-at-end` exits when the video ends, after saving `--snapshot <file>` if given.
 
 Hand checked vehicle photos named after their plate, for example `data/plate-samples/12AB345.jpg`, are read by the `real_plates` test.
@@ -70,7 +75,7 @@ They are personal data and stay out of git.
 | Folder | Layer | May depend on |
 |---|---|---|
 | `src/domain` | Types, ports, plate formats | Standard library only |
-| `src/application` | Use case: `PassagePipeline`, line crossing, plate voting, joining readers | Domain |
+| `src/application` | Use case: `PassagePipeline`, line crossing, plate voting, joining readers, speed estimate | Domain |
 | `src/infrastructure/tracking` | ByteTrack style tracker | Domain |
 | `src/infrastructure/onnx` | Vehicle detector, plate detector and plate reader on ONNX Runtime | Domain, ONNX Runtime |
 | `src/infrastructure/qt` | Frame sources, JSON and photo output, SQLite, worker thread | Application, Qt |

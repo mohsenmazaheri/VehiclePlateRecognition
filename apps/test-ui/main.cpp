@@ -34,13 +34,18 @@ int main(int argc, char* argv[])
                                       QStringLiteral("code"));
     const QCommandLineOption country(QStringLiteral("country"),
                                      QStringLiteral("Country of the plates: am (the default) or ir."), QStringLiteral("code"));
-    parser.addOptions({video, snapshot, seconds, dataDirectory, line, quitAtEnd, language, country});
+    const QCommandLineOption cameraAngle(QStringLiteral("camera-angle"),
+                                         QStringLiteral("Show speeds, for a camera with this horizontal view angle."),
+                                         QStringLiteral("degrees"));
+    parser.addOptions({video, snapshot, seconds, dataDirectory, line, quitAtEnd, language, country, cameraAngle});
     parser.process(app);
 
     Language languages;
     languages.apply(parser.isSet(language) ? parser.value(language) : Language::preferred());
     MainWindow window(languages, parser.value(dataDirectory));
     window.setCountry(parser.value(country));
+    if (parser.isSet(cameraAngle))
+        window.setCameraAngle(parser.value(cameraAngle).toDouble());
     window.show();
 
     if (parser.isSet(line)) {

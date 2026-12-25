@@ -73,6 +73,7 @@ struct PassageEvent {
     std::string countryCode;    // "AM", "IR" or empty
     PlateKind kind = PlateKind::Undetermined;
     float confidence = 0.0F;
+    std::optional<double> speedKmh;  // approximate, empty when not measured
     Image vehicleImage;
     Image plateImage;
 };

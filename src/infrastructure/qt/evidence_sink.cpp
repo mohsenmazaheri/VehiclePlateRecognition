@@ -7,6 +7,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <cmath>
+
 namespace vpr::qt {
 
 const char* statusName(PassageStatus status)
@@ -62,6 +64,9 @@ void EvidenceSink::onPassage(const PassageEvent& event)
     json[QStringLiteral("country")] = QString::fromStdString(event.countryCode);
     json[QStringLiteral("plateType")] = QString::fromLatin1(plateKindName(event.kind));
     json[QStringLiteral("confidence")] = static_cast<double>(event.confidence);
+
+    if (event.speedKmh)  // approximate, so whole numbers
+        json[QStringLiteral("speedKmh")] = std::round(*event.speedKmh);
 
     if (!event.vehicleImage.empty()) {
         const QString path = vehiclePhotoPath(m_directory, event);

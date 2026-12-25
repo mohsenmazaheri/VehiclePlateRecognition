@@ -33,6 +33,7 @@ PassageEvent sampleEvent()
     event.countryCode = "AM";
     event.kind = PlateKind::Private;
     event.confidence = 0.9F;
+    event.speedKmh = 42.4;
     event.vehicleImage = blankImage(40, 30);
     event.plateImage = blankImage(20, 10);
     return event;
@@ -68,6 +69,7 @@ private slots:
         QCOMPARE(json["plate"].toString(), QString("34AB567"));
         QCOMPARE(json["status"].toString(), QString("read"));
         QCOMPARE(json["plateType"].toString(), QString("private"));
+        QCOMPARE(json["speedKmh"].toInt(), 42);
         QVERIFY(QFile::exists(QDir(dir.path()).filePath(json["vehiclePhoto"].toString())));
         QVERIFY(QFile::exists(QDir(dir.path()).filePath(json["platePhoto"].toString())));
     }
@@ -82,6 +84,7 @@ private slots:
         other.plateText = encodeUtf8(U"12ب34567");
         other.countryCode = "IR";
         other.kind = PlateKind::Taxi;
+        other.speedKmh.reset();
         repository.onPassage(other);
 
         QCOMPARE(repository.search({"", 10}).size(), std::size_t(2));
@@ -91,10 +94,12 @@ private slots:
         const auto iranian = repository.search({encodeUtf8(U"ب"), 10});
         QCOMPARE(iranian.size(), std::size_t(1));
         QVERIFY(iranian[0].kind == PlateKind::Taxi);
+        QCOMPARE(found[0].speedKmh.value_or(-1), 42.4);
+        QVERIFY(!iranian[0].speedKmh);  // not measured, which is not the same as standing still
         QCOMPARE(repository.search({"%", 10}).size(), std::size_t(0));  // a wildcard is plain text
     }
 
-    void anOlderStoreGetsThePlateType()
+    void anOlderStoreGetsTheNewColumns()
     {
         QTemporaryDir dir;
         const QString path = QDir(dir.path()).filePath("old.db");
@@ -120,6 +125,8 @@ private slots:
         QCOMPARE(rows.size(), std::size_t(2));
         QVERIFY(rows[0].kind == PlateKind::Private);
         QVERIFY(rows[1].kind == PlateKind::Undetermined);
+        QCOMPARE(rows[0].speedKmh.value_or(-1), 42.4);
+        QVERIFY(!rows[1].speedKmh);
     }
 
     void purgeRemovesRowsAndFiles()

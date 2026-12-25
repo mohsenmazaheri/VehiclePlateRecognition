@@ -210,5 +210,25 @@
         <source>Crossed %L1 | Read %L2 | Partly read %L3 | Unknown %L4 | No plate %L5 | Dropped frames %L6</source>
         <translation>Անցել են %L1 | Կարդացվել են %L2 | Մասամբ կարդացված %L3 | Անհայտ %L4 | Առանց համարանիշի %L5 | Բաց թողնված կադրեր %L6</translation>
     </message>
+    <message>
+        <source>Speed</source>
+        <translation>Արագություն</translation>
+    </message>
+    <message>
+        <source>%L1 km/h</source>
+        <translation>%L1 կմ/ժ</translation>
+    </message>
+    <message>
+        <source>Shows the approximate speed of each vehicle, from the size and movement of its plate. It needs the right camera angle and is not for speed enforcement.</source>
+        <translation>Ցույց է տալիս յուրաքանչյուր մեքենայի մոտավոր արագությունը՝ ըստ համարանիշի չափի և շարժման։ Անհրաժեշտ է տեսախցիկի ճիշտ անկյունը, և այն նախատեսված չէ արագության խախտումներ գրանցելու համար։</translation>
+    </message>
+    <message>
+        <source>Camera angle: </source>
+        <translation>Տեսախցիկի անկյուն՝ </translation>
+    </message>
+    <message>
+        <source>How wide the camera sees, from the left to the right edge of the picture. It follows from the lens: a long lens has a small angle. If you know the true speed of one vehicle, change the angle until it is shown: a smaller angle gives a higher speed. A change applies from the next vehicle.</source>
+        <translation>Որքան լայն է տեսնում տեսախցիկը՝ պատկերի ձախ եզրից մինչև աջ։ Դա կախված է օբյեկտիվից. երկար օբյեկտիվն ունի փոքր անկյուն։ Եթե գիտեք որևէ մեքենայի իրական արագությունը, փոխեք անկյունը, մինչև այն ցուցադրվի. փոքր անկյունը տալիս է ավելի մեծ արագություն։ Փոփոխությունը գործում է հաջորդ մեքենայից սկսած։</translation>
+    </message>
 </context>
 </TS>

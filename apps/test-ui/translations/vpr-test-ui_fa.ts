@@ -210,5 +210,25 @@
         <source>Crossed %L1 | Read %L2 | Partly read %L3 | Unknown %L4 | No plate %L5 | Dropped frames %L6</source>
         <translation>عبور %L1 | خوانده %L2 | نیمه‌خوانده %L3 | ناشناخته %L4 | بدون پلاک %L5 | فریم‌های ردشده %L6</translation>
     </message>
+    <message>
+        <source>Speed</source>
+        <translation>سرعت</translation>
+    </message>
+    <message>
+        <source>%L1 km/h</source>
+        <translation>%L1 کیلومتر بر ساعت</translation>
+    </message>
+    <message>
+        <source>Shows the approximate speed of each vehicle, from the size and movement of its plate. It needs the right camera angle and is not for speed enforcement.</source>
+        <translation>سرعت تقریبی هر خودرو را از اندازه و جابه‌جایی پلاکش نشان می‌دهد. به زاویه درست دوربین نیاز دارد و برای ثبت تخلف سرعت نیست.</translation>
+    </message>
+    <message>
+        <source>Camera angle: </source>
+        <translation>زاویه دوربین: </translation>
+    </message>
+    <message>
+        <source>How wide the camera sees, from the left to the right edge of the picture. It follows from the lens: a long lens has a small angle. If you know the true speed of one vehicle, change the angle until it is shown: a smaller angle gives a higher speed. A change applies from the next vehicle.</source>
+        <translation>دوربین از لبه چپ تا راست تصویر چه زاویه‌ای را می‌بیند. به لنز بستگی دارد: لنز بلند زاویه کوچکی دارد. اگر سرعت واقعی یک خودرو را می‌دانید، زاویه را آن‌قدر تغییر دهید تا همان سرعت نشان داده شود: زاویه کوچک‌تر سرعت بیشتری می‌دهد. تغییر از خودروی بعدی اعمال می‌شود.</translation>
+    </message>
 </context>
 </TS>

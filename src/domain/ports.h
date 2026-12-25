@@ -84,6 +84,7 @@ struct StoredPassage {
     std::string countryCode;
     PlateKind kind = PlateKind::Undetermined;
     float confidence = 0.0F;
+    std::optional<double> speedKmh;
     std::string vehicleImagePath;
 };
 
