@@ -30,6 +30,7 @@ inline constexpr std::size_t kVehicleColours = 7;
 struct VehicleLook {
     float heavy = 0.5F;  // chance that it is a truck or a bus
     // Share of each colour, in the order of VehicleColour from White on. All 0 when no colour can be told.
+    // For a pale camera vehicleColourOf() looks at the pixels too.
     std::array<float, kVehicleColours> colours{};
 };
 

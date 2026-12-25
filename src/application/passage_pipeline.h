@@ -87,6 +87,7 @@ private:
         // For the type and colour: the largest view that shows the whole vehicle.
         Image wholeVehicle;
         double wholeVehicleColours = 0.0;  // colourStrength() of that frame
+        double cameraColours = 0.0;        // the same without the vehicles in it
         std::pair<bool, double> wholeVehicleRank{false, 0.0};
         VehicleClassScores classes;  // summed over the frames
         std::int64_t lastReadFrame = -1;

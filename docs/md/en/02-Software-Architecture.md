@@ -130,7 +130,7 @@ The test application is in English, Persian and Armenian, and the language can b
 
 | Check | Covers | Status |
 | --- | --- | --- |
-| test_core, 70 tests | Formats, plate types, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, partly read plates, immediate reporting at the crossing, joining two readers, plates cut by the picture edge, speed from a simulated camera, vehicle type and colour, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
+| test_core, 71 tests | Formats, plate types, voting, tracking, line crossing, reading budget, plate ownership, photo choice, unsure readings, partly read plates, immediate reporting at the crossing, joining two readers, plates cut by the picture edge, speed from a simulated camera, vehicle type and colour, full pipeline with synthetic data | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_plate_core, 30 tests | Plate model input preparation, box decoding, reader config, text decoding, Persian alphabet, wrong shapes, label list and CTC decoding, the clean up steps of the Persian reader, the Persian character finder, input and output of the vehicle type and colour model | Passing on Windows, MinGW 13.1, Qt 6.12 |
 | test_real_plates, 6 tests | Real plate models, all five, load and run. With hand checked photos in data/plate-samples, every plate must be read right | Passing on the same setup with 14 of 14 photos read right. The photo part skips on CI because the photos are private |
 | test_qt_adapters, 7 tests | Image conversion, a file that waits so no frame is lost, output files, database, an older database that gets the plate type, the speed, and the type and colour of the vehicle, deletion, full chain on a thread | Passing on Windows, MinGW 13.1, Qt 6.12 |
@@ -267,9 +267,20 @@ The type of 861 vehicles on all ten videos was judged by eye from their pictures
 | Iran, 18 January 2020 | 123 | 9 | 1 | 0 | 6 |
 
 - The weights were chosen with the same vehicles, so this is not an independent test. When the weights were fitted without the place that was then checked, 9 were wrong and 32 stayed empty.
-- For the colour, 237 vehicles from Yerevan were labelled by eye, with two answers accepted where the eye could not decide, such as silver or white. The program gave 228 of them a colour, and 198 (87%) agreed. The rules below were chosen on the same vehicles. The Iranian colours were only looked over, not counted.
+- For the colour, 237 vehicles from Yerevan were labelled by eye, with two answers accepted where the eye could not decide, such as silver or white. The program gave 228 of them a colour, and 198 (87%) agreed. The rules below were chosen on the same vehicles.
 - Blue sky mirrored in dark paint made black cars blue. In pictures with strong colours the model therefore gets the vehicle with 65% of its colour. The pale Iranian road cameras keep all of it, or blue pickups and yellow taxis would turn gray. How strong the colours of a camera are is measured in every frame.
 - Of the 30 that did not agree, 16 were a mix up of white and gray (silver), and 5 were black cars shown as gray or blue. The colours of an overexposed video, such as the one of 18 January 2020, are doubtful.
+- The Iranian road cameras are so pale that the model took many blue, yellow and red vehicles for white or gray. There the paint itself is now measured: when enough of the bodywork, or of the painted cab of a truck, differs from gray in the direction of yellow, red, green or blue, that is the colour. The model then only chooses between white, gray and black, and two limits on the brightness correct it. How strong the colours of a camera are is measured beside the vehicles, so that one large red truck does not change it. The cameras in Yerevan keep the earlier method, because there the new one made cars in the shade blue.
+- 601 vehicles from the three Iranian videos were labelled by eye, some with two accepted answers. The table compares the earlier method with the present one.
+
+| Iranian vehicles, colour by eye | Vehicles | Earlier: agreed, wrong, empty | Now: agreed, wrong, empty |
+| --- | --- | --- | --- |
+| Yellow, red, green or blue | 44 | 25, 13, 6 | 39, 5, 0 |
+| White, gray or black | 515 | 475, 33, 7 | 482, 29, 4 |
+| Between the two, such as a dark blue | 42 | 32, 9, 1 | 36, 6, 0 |
+
+- The limits were chosen with the same vehicles, so this is no independent test either. When settings of this kind were chosen without the video that was then checked, 38 of the 44 colourful vehicles agreed instead of 25, and 474 of the 515 others instead of 475. So the gain is in the colourful vehicles. White, gray and black are about as good as before.
+- Very dark red and dark blue can still show as gray in a pale camera, and a few white vehicles with a tint show a colour.
 - In a black and white picture, as at night with infrared light, no colour is reported. This was not tried with a real night video.
 - Two videos, one from Yerevan and one from Iran, were run frame by frame with and without this addition. All 71 passages had the same plate result.
 - The model was trained on vehicles seen from the front. Few vehicles seen from behind were in these videos.

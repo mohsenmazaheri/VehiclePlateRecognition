@@ -5,15 +5,13 @@ vehicle crosses an adjustable line, reports its plate number with a photo of the
 if asked for, its approximate speed.
 Target plates: standard private plates of Armenia and Iran, and the public (ع) and taxi (ت) plates of Iran.
 
-![The test tool on a street video from Yerevan: tracked vehicles, the yellow counting line, and the plate, type, colour, speed and photos of the last vehicle that crossed it, a city bus](docs/images/test-ui-road.jpg)
+![The test tool on a street video from Yerevan: tracked vehicles, the yellow counting line, and the plate, type, colour, speed and photos of the last vehicle that crossed it, a blue Tesla](docs/images/test-ui-road.jpg)
 
-*Armenia chosen: a phone video from Yerevan, with the speed turned on. The Vehicle column shows light or heavy and the colour. The
-yellow plate of the bus is not one of the known formats, so its status is Unknown format.*
+*Armenia chosen: parts of a phone video from Yerevan, with the speed turned on. The Vehicle column shows light or heavy and the colour.*
 
-![The test tool on an Iranian road camera video: a truck in front of the line, the last vehicle that crossed it, a blue pickup, and a table with private and public plates](docs/images/test-ui-road-iran.jpg)
+![The test tool on an Iranian road camera video: a black Renault that has just reached the line, its plate, type, colour, speed and photos, and a table with private plates and a taxi](docs/images/test-ui-road-iran.jpg)
 
-*Iran chosen: parts of a road camera video. The colour of the pickup was not clear enough to the program, so it stays empty. The view
-angle of this camera is not known: 10 degrees is a guess, so these speeds only show how the option looks.*
+*Iran chosen: parts of a road camera video. The view angle of this camera is not known: 10 degrees is a guess, so these speeds only show how the option looks.*
 
 The letter tells the type of an Iranian plate:
 
@@ -61,7 +59,7 @@ enters either country from abroad gets a temporary plate there. Stop the source 
 The Type column says whether a plate is private, public or taxi.
 The Vehicle column shows the type of the vehicle, light (cars, vans, pickups, motorcycles) or heavy (trucks, buses, minibuses), and its
 colour: white, gray (silver too), yellow, red, green, blue or black. What is not clear enough stays empty. Both are estimates: dark cars
-can look blue under a blue sky, and silver and white are easily mixed up. In Iran the type of the plate helps to tell light from heavy.
+can look blue under a blue sky, silver and white are easily mixed up, and very dark red or blue can look gray to a pale camera. In Iran the type of the plate helps to tell light from heavy.
 The reading threshold next to it (0.75 by default) sets how sure each character must be. Characters below it show as `?` in
 their places. A lower value reads more of dirty plates but makes more mistakes. A change applies at once, also while a video
 runs, and is kept for the next start.

@@ -1154,6 +1154,12 @@ private slots:
             (*pixels)[i] = 250;
         road.pixels = pixels;
         QCOMPARE(colourStrength(road), 0.0);
+        // A vehicle that fills half of the picture does, unless it is left out.
+        for (std::size_t i = 0; i < pixels->size() / 2; i += 3)
+            (*pixels)[i] = 250;
+        QCOMPARE(colourStrength(road), 160.0);
+        QCOMPARE(colourStrength(road, {RectF{0, 0, 80, 40}}), 0.0);
+        QCOMPARE(colourStrength(road, {RectF{0, 0, 80, 80}}), 160.0);  // nothing else is left to look at
     }
 
     void lightAndHeavyNeedSignsThatAgree()
@@ -1183,13 +1189,44 @@ private slots:
     void aColourNeedsHalfOfTheWhole()
     {
         VehicleLook look;
-        QCOMPARE(vehicleColourOf(look), VehicleColour::Undetermined);  // nothing was told
+        QCOMPARE(vehicleColourOf(look, Image{}, 30.0), VehicleColour::Undetermined);  // nothing was told
         look.colours = {0.1F, 0.0F, 0.0F, 0.0F, 0.0F, 0.0F, 0.4F};    // white was given less weight
-        QCOMPARE(vehicleColourOf(look), VehicleColour::Black);
+        QCOMPARE(vehicleColourOf(look, Image{}, 30.0), VehicleColour::Black);
         look.colours = {0.6F, 0.2F, 0.0F, 0.0F, 0.0F, 0.0F, 0.1F};
-        QCOMPARE(vehicleColourOf(look), VehicleColour::White);
+        QCOMPARE(vehicleColourOf(look, Image{}, 30.0), VehicleColour::White);
         look.colours = {0.4F, 0.35F, 0.0F, 0.0F, 0.0F, 0.0F, 0.25F};
-        QCOMPARE(vehicleColourOf(look), VehicleColour::Undetermined);
+        QCOMPARE(vehicleColourOf(look, Image{}, 30.0), VehicleColour::Undetermined);
+    }
+
+    void aPaleCameraShowsThePaintInItsPixels()
+    {
+        const auto colourOf = [](std::array<std::uint8_t, 3> paint, int believes, double camera = 5.0) {
+            VehicleLook look;
+            look.colours[static_cast<std::size_t>(believes)] = 1.0F;
+            return vehicleColourOf(look, paintedImage(200, 220, paint), camera);
+        };
+        constexpr int kWhite = 0;
+        constexpr int kGray = 1;
+        constexpr int kBlue = 5;
+        constexpr int kBlack = 6;
+        // The model takes all of these for white or gray, as it does with the Iranian road cameras.
+        QCOMPARE(colourOf({90, 105, 170}, kWhite), VehicleColour::Blue);
+        QCOMPARE(colourOf({225, 205, 150}, kWhite), VehicleColour::Yellow);
+        QCOMPARE(colourOf({190, 130, 115}, kGray), VehicleColour::Red);
+        QCOMPARE(colourOf({110, 160, 140}, kGray), VehicleColour::Green);
+        // Without colour in the paint the model chooses, but not a colour that is not there.
+        QCOMPARE(colourOf({200, 202, 206}, kWhite), VehicleColour::White);
+        QCOMPARE(colourOf({40, 41, 44}, kBlack), VehicleColour::Black);
+        QCOMPARE(colourOf({40, 41, 44}, kBlue), VehicleColour::Undetermined);
+        // Dark paint is not white, and paint at the limit of the camera is not gray.
+        QCOMPARE(colourOf({100, 101, 104}, kWhite), VehicleColour::Gray);
+        QCOMPARE(colourOf({252, 253, 253}, kGray), VehicleColour::White);
+        // A strong camera mirrors blue sky in every paint, so there the model decides alone.
+        QCOMPARE(colourOf({90, 105, 170}, kBlack, 30.0), VehicleColour::Black);
+        // Nothing told, as in a black and white picture at night: no colour.
+        QCOMPARE(vehicleColourOf(VehicleLook{}, paintedImage(200, 220, {90, 105, 170}), 5.0), VehicleColour::Undetermined);
+        // A picture of a few pixels is no reason to fail.
+        QCOMPARE(vehicleColourOf(VehicleLook{0.5F, {1.0F}}, paintedImage(1, 1, {200, 200, 200}), 5.0), VehicleColour::White);
     }
 
     void theLargestWholeViewIsClassifiedOnce()
@@ -1239,9 +1276,14 @@ private slots:
             PassagePipeline pipeline({std::make_shared<sim::SimVehicleDetector>(scene), std::make_shared<sim::SimPlateDetector>(scene),
                                       std::make_shared<sim::SimPlateReader>(scene), std::make_shared<ByteTracker>(), sink,
                                       std::make_shared<sim::SimVehicleClassifier>(scene)}, defaultPlateFormats());
+            const Image road = paintedImage(scene->width(), scene->height(), {100, 110, 130});  // strong colours, nothing drawn
             std::int64_t index = 0;
             for (std::int64_t ms = 0; ms <= scene->durationMs() + 1500; ms += 40)
-                pipeline.process(Frame{blankImage(scene->width(), scene->height(), ms), index++});
+                {
+                Image image = road;
+                image.timestampMs = ms;
+                pipeline.process(Frame{image, index++});
+            }
             pipeline.flush();
             QCOMPARE(sink->events.size(), std::size_t(5));
             QCOMPARE(static_cast<int>(std::count_if(sink->events.begin(), sink->events.end(), [](const PassageEvent& e) { return e.vehicleType == VehicleType::Heavy; })), 1);

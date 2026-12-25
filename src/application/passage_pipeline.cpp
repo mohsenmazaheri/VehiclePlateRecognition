@@ -252,7 +252,9 @@ void PassagePipeline::searchPlatesForSpeed(const Image& frameImage, const std::v
 
 void PassagePipeline::keepWholeVehicle(const Image& frameImage, const std::vector<Track>& active)
 {
-    std::optional<double> colours;  // the same for every vehicle of this frame
+    // Both are the same for every vehicle of this frame.
+    std::optional<double> colours;
+    double cameraColours = 0.0;
     for (const Track& track : active) {
         VehicleState& state = m_vehicles.at(track.id);
         if (state.emitted)
@@ -264,11 +266,17 @@ void PassagePipeline::keepWholeVehicle(const Image& frameImage, const std::vecto
         const std::pair rank{!touchesEdge(track.box, wholeOf(frameImage)), track.box.area()};
         if (rank <= state.wholeVehicleRank)
             continue;
-        if (!colours)
+        if (!colours) {
             colours = colourStrength(frameImage);
+            std::vector<RectF> vehicles;
+            for (const Track& other : active)
+                vehicles.push_back(other.box);
+            cameraColours = std::min(*colours, colourStrength(frameImage, vehicles));
+        }
         state.wholeVehicleRank = rank;
         state.wholeVehicle = frameImage.crop(track.box);
         state.wholeVehicleColours = *colours;
+        state.cameraColours = cameraColours;
     }
 }
 
@@ -278,7 +286,7 @@ void PassagePipeline::describeVehicle(const VehicleState& state, PassageEvent& e
         return;
     const VehicleLook look = m_deps.vehicleClassifier->classify(state.wholeVehicle, state.wholeVehicleColours);
     event.vehicleType = vehicleTypeOf(look, state.classes, event.countryCode, event.kind);
-    event.vehicleColour = vehicleColourOf(look);
+    event.vehicleColour = vehicleColourOf(look, state.wholeVehicle, state.cameraColours);
 }
 
 void PassagePipeline::emitPassage(int trackId, VehicleState& state)
