@@ -1,16 +1,19 @@
 # Vehicle Plate Recognition
 
 A cross platform (Windows, Linux) C++20 and Qt 6 library that tracks vehicles in video and, when a
-vehicle crosses an adjustable line, reports its plate number with a photo of the vehicle.
+vehicle crosses an adjustable line, reports its plate number with a photo of the vehicle, its type (light or heavy), its colour and,
+if asked for, its approximate speed.
 Target plates: standard private plates of Armenia and Iran, and the public (ع) and taxi (ت) plates of Iran.
 
-![The test tool on a street video from Yerevan: tracked vehicles, the yellow counting line, and the plate, plate photo and vehicle photo of the last vehicle that crossed it](docs/images/test-ui-road.jpg)
+![The test tool on a street video from Yerevan: tracked vehicles, the yellow counting line, and the plate, type, colour, speed and photos of the last vehicle that crossed it, a city bus](docs/images/test-ui-road.jpg)
 
-*Armenia chosen: a phone video from Yerevan.*
+*Armenia chosen: a phone video from Yerevan, with the speed turned on. The Vehicle column shows light or heavy and the colour. The
+yellow plate of the bus is not one of the known formats, so its status is Unknown format.*
 
-![The test tool on an Iranian road camera video: the last vehicle that crossed the line, its plate photo, and a table with private plates and one taxi plate](docs/images/test-ui-road-iran.jpg)
+![The test tool on an Iranian road camera video: a truck in front of the line, the last vehicle that crossed it, a blue pickup, and a table with private and public plates](docs/images/test-ui-road-iran.jpg)
 
-*Iran chosen: a road camera video. The Type column shows private plates and a taxi.*
+*Iran chosen: parts of a road camera video. The colour of the pickup was not clear enough to the program, so it stays empty. The view
+angle of this camera is not known: 10 degrees is a guess, so these speeds only show how the option looks.*
 
 The letter tells the type of an Iranian plate:
 
@@ -25,7 +28,8 @@ Vehicles are detected with a pretrained YOLOX-S model, and plates are found and 
 two readers for Latin letters (Armenia) and two for Persian digits and letters (Iran). The two readers of a script are joined
 character by character: where they agree the character counts as surer, where they disagree the surer one wins or the place
 stays unknown. Characters read surely stay in their places when others are unsure, and the passage is then shown
-as partly read, for example `34 ?B 567`. A third kind of model tells whether a vehicle is light or heavy, and its colour. On seven phone videos from Yerevan, with Armenia chosen, 242 vehicles crossed the line,
+as partly read, for example `34 ?B 567`. A third kind of model tells whether a vehicle is light or heavy, and its colour.
+On seven phone videos from Yerevan, with Armenia chosen, 242 vehicles crossed the line,
 203 plates were read in a private Armenian format and 7 partly. On three Iranian road camera videos, 623 vehicles crossed, 440
 plates were read (394 private, 42 public, 4 taxi) and 30 partly.
 **Accuracy has not been measured yet**, because no labelled test set exists, and the trial models are not cleared for commercial
@@ -46,6 +50,10 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<path to Qt k
 cmake --build build --parallel
 ctest --test-dir build --output-on-failure
 ```
+
+![The test tool with the synthetic demo: drawn vehicles with made-up plates, and a table with the type, colour and speed of each one](docs/images/test-ui-demo.png)
+
+*The synthetic demo needs no video and no models. Its vehicles and plates are made up, so its speeds mean nothing.*
 
 Run `build/apps/test-ui/vpr-test-ui`, choose **Synthetic demo** or **Video file...** and press Start. Drag either end of the yellow line to move it.
 The plate list in the toolbar sets the country: Armenia (the default) or Iran. It is one country at a time, because a vehicle that
