@@ -195,7 +195,7 @@ private slots:
                         std::make_shared<StoreSink>(dbPath, evidence),
                         std::make_shared<sim::SimVehicleClassifier>(scene)};
             },
-            defaultPlateFormats(), PipelineConfig{});
+            defaultPlateFormats(), PipelineConfig{}, true);
 
         QThread thread;
         worker.moveToThread(&thread);
@@ -205,7 +205,8 @@ private slots:
         QSignalSpy passages(&worker, &qt::PipelineWorker::passage);
         QSignalSpy done(&worker, &qt::PipelineWorker::finished);
 
-        // Paced by the 5 ms timer. The worker may drop frames, which the chain has to tolerate.
+        // Eight times faster than real time, so the worker keeps every frame. If it dropped them, a disk that
+        // is busy for a third of a second would hide a whole vehicle, which is probably what failed once on GitHub.
         qt::SyntheticFrameSource source(scene, 40, 5);
         source.start([&worker](const Frame& frame) { worker.submit(frame); }, {}, [&worker]() {
             QMetaObject::invokeMethod(&worker, &qt::PipelineWorker::finish, Qt::QueuedConnection);
